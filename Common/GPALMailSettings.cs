@@ -15,11 +15,7 @@
 // =============================================================================
 
 using MimeKit;
-using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace GenerallyPositive
 {
@@ -32,9 +28,23 @@ namespace GenerallyPositive
         public string IMAPServerName { get; set; }
         public string POPServerName { get; set; }
         public string SMTPServerName { get; set; }
-        public int IMAPPortNum { get; set; }
-        public int POPPortNum { get; set; }
-        public int SMTPPortNum { get; set; }
+        // The ports used when none is set, the same ones the With...PortNum methods default to.
+        internal const int DefaultIMAPPort = 993;
+        internal const int DefaultPOPPort = 110;
+        internal const int DefaultSMTPPort = 465;
+
+        // 0 is not set, so the default port applies. A port is 1 to 65535, so a value outside that is set to the nearest.
+        private static int Port(int value, int fallback)
+        {
+            return 0 == value ? fallback : System.Math.Min(System.Math.Max(value, 1), 65535);
+        }
+
+        public int IMAPPortNum { get => imapPortNum; set => imapPortNum = Port(value, DefaultIMAPPort); }
+        private int imapPortNum = DefaultIMAPPort;
+        public int POPPortNum { get => popPortNum; set => popPortNum = Port(value, DefaultPOPPort); }
+        private int popPortNum = DefaultPOPPort;
+        public int SMTPPortNum { get => smtpPortNum; set => smtpPortNum = Port(value, DefaultSMTPPort); }
+        private int smtpPortNum = DefaultSMTPPort;
 
         // Whether a send may accept a certificate that fails validation. Off by default. See
         // GPALMail.WithAcceptAnyCertificate.

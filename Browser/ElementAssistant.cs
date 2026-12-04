@@ -14,13 +14,7 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using OpenQA.Selenium;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive.Browser
@@ -337,7 +331,7 @@ namespace GenerallyPositive.Browser
         /// <returns>Fluent interface to write your element handling workflow</returns>
         public IAllowElementSettingsAndActions ScrollElementHorizontal(int scrollAmount)
         {
-            ElementHelper.ScrollElement(Browser, scrollAmount, ScrollTypes.Horizontal);
+            ElementHelper.ScrollElement(Browser, scrollAmount, ScrollTypes.Horizontal, false);
             return this;
         }
         /// <summary>
@@ -348,7 +342,7 @@ namespace GenerallyPositive.Browser
         /// <returns>Fluent interface to write your element handling workflow</returns>
         public IAllowElementSettingsAndActions ScrollElementVertical(int scrollAmount)
         {
-            ElementHelper.ScrollElement(Browser, scrollAmount, ScrollTypes.Vertical);
+            ElementHelper.ScrollElement(Browser, scrollAmount, ScrollTypes.Vertical, false);
             return this;
         }
 

@@ -14,13 +14,7 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using OpenQA.Selenium;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive.Application
@@ -247,11 +241,7 @@ namespace GenerallyPositive.Application
         /// <returns>Fluent interface to write your element handling workflow</returns>
         public IAllowElementSettingsAndActions SendKeyCode(byte keyCode)
         {
-            // the real keyboard reaches only the desktop on screen
-            if (false == ElementHelper.HardwareReaches(Application))
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Key [{keyCode}] cannot be sent on a hidden desktop, since it is the real keyboard. Peek at the desktop to send it.", Application, GPALObjectType.Application);
-            else
-                HardwareHelper.SendKey(keyCode);
+            ElementHelper.PressKey(Application, keyCode, ModifierKeys.NONE);
 
             return this;
         }
@@ -262,11 +252,8 @@ namespace GenerallyPositive.Application
         /// <returns>Fluent interface to write your element handling workflow</returns>
         public IAllowElementSettingsAndActions PressModifierKey(ModifierKeys modifierKeys)
         {
-            // the real keyboard reaches only the desktop on screen
-            if (ModifierKeys.NONE != modifierKeys && false == ElementHelper.HardwareReaches(Application))
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{Browser.Browser.GetModifierKeys(modifierKeys)}] cannot be pressed on a hidden desktop, since it is the real keyboard. Peek at the desktop to use it.", Application, GPALObjectType.Application);
-            else if (ModifierKeys.NONE != modifierKeys)
-                HardwareHelper.PressModifierKey(modifierKeys);
+            if (ModifierKeys.NONE != modifierKeys)
+                Application.PressModifierKey(modifierKeys);
             return this;
         }
         /// <summary>
@@ -276,9 +263,8 @@ namespace GenerallyPositive.Application
         /// <returns>Fluent interface to write your element handling workflow</returns>
         public IAllowElementSettingsAndActions ReleaseModifierKey(ModifierKeys modifierKeys)
         {
-            // nothing was pressed on a hidden desktop, so there is nothing to release
-            if (ModifierKeys.NONE != modifierKeys && true == ElementHelper.HardwareReaches(Application))
-                HardwareHelper.ReleaseModifierKeys(modifierKeys);
+            if (ModifierKeys.NONE != modifierKeys)
+                Application.ReleaseModifierKey(modifierKeys);
             return this;
         }
         /// <summary>

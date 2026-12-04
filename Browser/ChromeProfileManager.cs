@@ -16,16 +16,13 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Threading;
 
 //using Microsoft.Data.Sqlite;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using static GenerallyPositive.Enums;
-using static Org.BouncyCastle.Asn1.Cmp.Challenge;
 
 namespace GenerallyPositive.Browser
 {

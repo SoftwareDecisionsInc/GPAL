@@ -14,30 +14,6 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Drawing;
-using System.IO;
-using System.IO.Pipes;
-using System.Linq;
-using System.Management;
-using System.Net;
-using System.Net.Sockets;
-using System.Runtime.InteropServices;
-using System.Security.Policy;
-using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
-using DocumentFormat.OpenXml.Office2010.PowerPoint;
-using GenerallyPositive.Application;
-using Microsoft.Win32.SafeHandles;
-using OpenQA.Selenium;
-using OpenQA.Selenium.DevTools;
-using static GenerallyPositive.Browser.BrowserHelper;
-using static GenerallyPositive.Enums;
-
 namespace GenerallyPositive.Browser
 {
     public partial class MagicHelper
@@ -137,6 +113,27 @@ namespace GenerallyPositive.Browser
         public void ScrollWindow(int hPixels, int vPixels)
         {
             Client.ScrollWindow(hPixels, vPixels).Execute();
+        }
+
+        /// <summary>
+        /// Scrolls an element to a position on one axis, in pixels from its top or left edge; the other axis stays.
+        /// </summary>
+        /// <param name="elementId">The element's css</param>
+        /// <param name="vertical">True for the vertical axis, false for horizontal</param>
+        /// <param name="pixels">Where to scroll to</param>
+        internal void ScrollElementTo(string elementId, bool vertical, int pixels)
+        {
+            ((RESTClient)Client).ScrollElementTo(elementId, vertical, pixels).Execute();
+        }
+
+        /// <summary>
+        /// Scrolls the window to a position on one axis, in pixels from the page's top or left edge; the other axis stays.
+        /// </summary>
+        /// <param name="vertical">True for the vertical axis, false for horizontal</param>
+        /// <param name="pixels">Where to scroll to</param>
+        internal void ScrollWindowTo(bool vertical, int pixels)
+        {
+            ((RESTClient)Client).ScrollWindowTo(vertical, pixels).Execute();
         }
     }
 }

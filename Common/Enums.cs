@@ -15,15 +15,10 @@
 // =============================================================================
 
 using DocumentFormat.OpenXml.Wordprocessing;
-using Org.BouncyCastle.Asn1.Cms;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.Windows;
-using static GenerallyPositive.Browser.Puppeteer;
 
 //! \file Enums.cs
 //! \brief GPAL enums: globally defined and used for type safety and ease-of-use
@@ -114,8 +109,9 @@ namespace GenerallyPositive
         public enum FileSortOrder { NameAscending = 0, NameDescending, NaturalAscending, NaturalDescending, DateModifiedAscending, DateModifiedDescending, DateCreatedAscending, DateCreatedDescending }
         /// <summary>
         /// Selects which members are copied when deep-copying an object: Fields, Properties, or both.
+        /// PublicProperties copies only the public properties, leaving internal ones alone.
         /// </summary>
-        public enum DeepCopy {  Fields, Properties, FieldsAndProperties }
+        public enum DeepCopy {  Fields, Properties, FieldsAndProperties, PublicProperties }
         /// <summary>
         /// Result returned by a conditional CallIf handler, indicating whether processing should stop, continue, or fall through to the next selector.
         /// </summary>
@@ -130,6 +126,11 @@ namespace GenerallyPositive
         /// a refused login a corrected credential, and an unanswered host neither.
         /// </summary>
         public enum MailFailure { None = 0, Configuration = 1, Certificate = 2, Connection = 3, Authentication = 4, Transfer = 5 }
+        /// <summary>
+        /// Which way a GPAL.Network action failed, on <see cref="NetworkError.Failure"/>: SFtp, Ftp, Ftps, SSH,
+        /// Certificate, Ping or Port.
+        /// </summary>
+        public enum NetworkFailure { None = 0, Configuration = 1, HostKey = 2, Certificate = 3, Connection = 4, Authentication = 5, Transfer = 6, Command = 7 }
         /// <summary>
         /// The site's authentication scheme, which decides how a credential is applied.<br/>
         /// <b>Basic</b>, <b>Proxy</b> and <b>Bearer</b> are sent before the first request. <b>Digest</b> is challenge
@@ -421,7 +422,7 @@ namespace GenerallyPositive
         /// <summary>
         /// UIAutomation search by types
         /// </summary>
-        internal enum ConditionPropertyType {  NotSet, ControlType, Name, Value, AutomationID, ClassName }
+        internal enum ConditionPropertyType {  NotSet, ControlType, Name, Value, AutomationID, ClassName, Text }
         #endregion <ApplicationEnums>
         #region <BrowserEnums>
         /// <summary>
@@ -557,6 +558,19 @@ namespace GenerallyPositive
             SplitterMoved,
             TextChanged,
             ValueChanged,
+            BalloonClick,   // a tray balloon was clicked; last, so the values before it keep their numbers
+        }
+        /// <summary>
+        /// When Windows starts a program by itself, set with a form's .WithRunAt.
+        /// </summary>
+        public enum RunAt
+        {
+            /// <summary>Windows does not start it; .WithRunAt(RunAt.Never) removes the startup entry</summary>
+            Never,
+            /// <summary>When the user logs on; a form with WithMinimizeToTray opens in the tray</summary>
+            Logon,
+            /// <summary>When the computer starts, before anyone logs on, with no desktop: the form runs unseen</summary>
+            WindowsStart,
         }
         #endregion <FormControlEnums>
         #region Credential Enums

@@ -13,14 +13,18 @@ Summary
 |------------------------------------------------------|-------------------|--------------|---------------------------------------------------------|
 | BouncyCastle.Cryptography                            | 2.7.0             | MIT          | Legion of the Bouncy Castle Inc. 2000-2026              |
 | ClosedXML                                            | 0.105.1           | MIT          | Jan Havlicek, Francois Botha, Aleksei Pankratev, Manuel de Leon, Amir Ghezelbash |
+| FluentFTP                                            | 55.1.0            | MIT          | Robin Rodricks and FluentFTP Contributors 2015          |
 | HtmlAgilityPack                                      | 1.13.0            | MIT          | ZZZ Projects Inc.                                       |
 | MailKit                                              | 4.18.1            | MIT          | .NET Foundation and Contributors (Jeffrey Stedfast)     |
+| Microsoft.Bcl.Cryptography                           | 9.0.18, 10.0.15   | MIT          | Microsoft Corporation                                   |
+| Microsoft.Extensions.Logging.Abstractions            | 10.0.3            | MIT          | Microsoft Corporation                                   |
 | Microsoft.NETCore.Portable.Compatibility             | 1.0.1             | MIT          | Microsoft Corporation                                   |
 | Microsoft.OpenApi.Readers                            | 1.6.31            | MIT          | Microsoft Corporation                                   |
 | MimeKit                                              | 4.18.1            | MIT          | .NET Foundation and Contributors (Jeffrey Stedfast)     |
 | Nager.PublicSuffix                                   | 3.8.0             | MIT          | Tino Hager                                              |
 | Newtonsoft.Json                                      | 13.0.4            | MIT          | James Newton-King 2008                                  |
 | ReverseMarkdown                                      | 6.2.1             | MIT          | Babu Annamalai                                          |
+| SSH.NET                                              | 2026.0.1          | MIT          | Renci, Oleg Kapeljushnik, Gert Driesen and contributors |
 | System.Collections.NonGeneric                        | 4.3.0             | MIT          | Microsoft Corporation                                   |
 | System.Drawing.Primitives                            | 4.3.0             | MIT          | Microsoft Corporation                                   |
 | System.IO                                            | 4.3.0             | MIT          | Microsoft Corporation                                   |
@@ -45,9 +49,10 @@ The MIT License
 ================
 
 The following packages are licensed under the MIT License: BouncyCastle.Cryptography,
-ClosedXML, HtmlAgilityPack, MailKit, Microsoft.NETCore.Portable.Compatibility,
+ClosedXML, FluentFTP, HtmlAgilityPack, MailKit, Microsoft.Bcl.Cryptography,
+Microsoft.Extensions.Logging.Abstractions, Microsoft.NETCore.Portable.Compatibility,
 Microsoft.OpenApi.Readers, MimeKit, Nager.PublicSuffix, Newtonsoft.Json,
-ReverseMarkdown, System.Collections.NonGeneric, System.Drawing.Primitives,
+ReverseMarkdown, SSH.NET, System.Collections.NonGeneric, System.Drawing.Primitives,
 System.IO, System.IO.Compression.ZipFile, System.Net.Http, System.Runtime,
 System.Runtime.InteropServices.RuntimeInformation, System.Text.Json,
 System.ValueTuple, and YamlDotNet.

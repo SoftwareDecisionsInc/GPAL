@@ -16,23 +16,9 @@
 
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.Drawing;
-using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
-using System.Threading;
-using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Forms;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Interactions;
-using OpenQA.Selenium.Support.UI;
 using static GenerallyPositive.Enums;
-using static GenerallyPositive.SelectorSettings;
-using Condition = System.Windows.Automation.Condition;
-using Desktops = GenerallyPositive.Browser.HiddenDesktop;
 
 namespace GenerallyPositive.Application
 {
@@ -123,19 +109,23 @@ namespace GenerallyPositive.Application
         private const uint PAGE_READWRITE = 0x04;
 
         /// <summary>
-        /// Inserts text at the start or the end of a Scintilla editor (Notepad++), through Scintilla's own messages.
+        /// Writes text into a Scintilla editor (Notepad++) through Scintilla's own messages: over everything there, at
+        /// the start, or at the end.
         /// </summary>
         /// <remarks>
-        /// Scintilla reads EM_REPLACESEL's text as 8-bit characters, and Windows hands it UTF-16, so it takes the first
-        /// character only. SCI_REPLACESEL takes the text in the document's encoding, and Windows copies nothing across
-        /// processes for a message it does not know, so the text is written into the editor's process first.
+        /// Scintilla keeps only the first character of WM_SETTEXT and EM_REPLACESEL text, so SCI_REPLACESEL is sent
+        /// with the text written into the editor's process, since Windows copies nothing across for SCI_ messages.
         /// </remarks>
         /// <param name="handle">The Scintilla window</param>
-        /// <param name="atEnd">True to add after what is there, false to put it before</param>
-        /// <param name="useText">The text to insert</param>
-        private static void ScintillaInsert(IntPtr handle, bool atEnd, string useText)
+        /// <param name="writeMode">Whether it replaces what is there, goes before it or goes after it</param>
+        /// <param name="useText">The text to write</param>
+        private static void ScintillaWrite(IntPtr handle, WriteMode writeMode, string useText)
         {
-            IntPtr at = true == atEnd ? SendMessage(handle, SCI_GETLENGTH, IntPtr.Zero, IntPtr.Zero) : IntPtr.Zero;
+            IntPtr length = SendMessage(handle, SCI_GETLENGTH, IntPtr.Zero, IntPtr.Zero);
+
+            // A replace selects everything; an append puts the caret at the end and an insert at the start.
+            IntPtr from = WriteMode.Append == writeMode ? length : IntPtr.Zero;
+            IntPtr to = WriteMode.Overwrite == writeMode ? length : from;
             bool utf8 = 65001 == SendMessage(handle, SCI_GETCODEPAGE, IntPtr.Zero, IntPtr.Zero).ToInt32();
             byte[] bytes = (true == utf8 ? System.Text.Encoding.UTF8 : System.Text.Encoding.GetEncoding(0)).GetBytes(useText + "\0");
 
@@ -152,7 +142,7 @@ namespace GenerallyPositive.Application
                 {
                     if (true == WriteProcessMemory(process, remote, bytes, new UIntPtr((uint)bytes.Length), out UIntPtr unused))
                     {
-                        SendMessage(handle, SCI_SETSEL, at, at);
+                        SendMessage(handle, SCI_SETSEL, from, to);
                         SendMessage(handle, SCI_REPLACESEL, IntPtr.Zero, remote);
                     }
 
@@ -197,7 +187,7 @@ namespace GenerallyPositive.Application
         /// <remarks>
         /// For edits whose ValuePattern is read only, such as Notepad's. A replace uses WM_SETTEXT. Append and Insert
         /// put the caret at the end or the start and insert there with EM_REPLACESEL, so the text already there is
-        /// never written back.
+        /// never written back. A Scintilla editor (Notepad++) is written through its own messages in every mode.
         /// </remarks>
         /// <param name="application">The application being automated</param>
         /// <param name="element">The control to write into</param>
@@ -208,26 +198,35 @@ namespace GenerallyPositive.Application
         {
             bool retVal = false;
             IntPtr handle = new IntPtr(element.Current.NativeWindowHandle);
+            System.Text.StringBuilder className = new System.Text.StringBuilder(64);
 
+            GetClassName(handle, className, className.Capacity);
+
+            // Scintilla keeps only the first character of WM_SETTEXT and EM_REPLACESEL, so it is written through its
+            // own messages in every mode, then read back.
+            if (IntPtr.Zero != handle && "Scintilla" == className.ToString())
+            {
+                string before = NativeTextOf(handle);
+
+                ScintillaWrite(handle, writeMode, useText);
+
+                retVal = SameLines(NativeTextOf(handle), WriteMode.Overwrite == writeMode ? useText : WriteMode.Append == writeMode ? before + useText : useText + before);
+
+                if (true == retVal)
+                    GPAL.PublishSimpleEvent(GPALEventType.DEBUG, $"[{element.Current.ControlType.ProgrammaticName}] publishes no value that can be written, so the text was written through Scintilla's own messages.", application, GPALObjectType.Application);
+                else
+                    GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{element.Current.ControlType.ProgrammaticName}] did not take the text written through Scintilla's own messages, so it is typed into instead.", application, GPALObjectType.Application);
+            }
             // WM_SETTEXT replaces the whole text, so adding to it would mean writing back what was there, and a window
             // can store part of a write and still return TRUE. EM_REPLACESEL inserts at the caret and leaves the rest
             // alone. Read back, with line ends made alike: a rich edit keeps a line end as CR alone.
-            if (WriteMode.Overwrite != writeMode && IntPtr.Zero != handle)
+            else if (WriteMode.Overwrite != writeMode && IntPtr.Zero != handle)
             {
                 string before = NativeTextOf(handle);
-                System.Text.StringBuilder className = new System.Text.StringBuilder(64);
+                IntPtr at = new IntPtr(WriteMode.Append == writeMode ? before.Length : 0);   // a position past the end is the end
 
-                GetClassName(handle, className, className.Capacity);
-
-                if ("Scintilla" == className.ToString())
-                    ScintillaInsert(handle, WriteMode.Append == writeMode, useText);
-                else
-                {
-                    IntPtr at = new IntPtr(WriteMode.Append == writeMode ? before.Length : 0);   // a position past the end is the end
-
-                    SendMessage(handle, EM_SETSEL, at, at);
-                    SendMessage(handle, EM_REPLACESEL, new IntPtr(1), useText);
-                }
+                SendMessage(handle, EM_SETSEL, at, at);
+                SendMessage(handle, EM_REPLACESEL, new IntPtr(1), useText);
 
                 retVal = SameLines(NativeTextOf(handle), WriteMode.Append == writeMode ? before + useText : useText + before);
 
@@ -395,10 +394,8 @@ namespace GenerallyPositive.Application
                         if (false == taken)
                             taken = SetNativeValue(application, elem.Ae, rangeValue.ToString());
 
-                        // If that fails, type the value with hardware input, which reaches only the desktop on screen.
-                        if (false == taken && false == HardwareReaches(application))
-                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{elem.Ae.Current.ControlType.ProgrammaticName}] offers no value to set through UIAutomation, and its value cannot be typed on a hidden desktop. Peek at the desktop to type it there.", application, GPALObjectType.Application);
-                        else if (false == taken)
+                        // If that fails, type the value.
+                        if (false == taken)
                         {
                             GPAL.PublishSimpleEvent(GPALEventType.DEBUG, $"[{elem.Ae.Current.ControlType.ProgrammaticName}] offers no value to set through UIAutomation, so it is typed into instead.", application, GPALObjectType.Application);
 

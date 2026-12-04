@@ -22,25 +22,17 @@ using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Threading;
 using System.Text;
-using System.Text.Json;
 using System.Xml;
-using System.Xml.Serialization;
 using static GenerallyPositive.Enums;
 using YamlDotNet.Serialization;
-using YamlDotNet.Serialization.NamingConventions;
-using YamlDotNet.RepresentationModel;
 using YamlDotNet.Core;
 using Newtonsoft.Json;
 using System.Collections;
 using System.Net;
-using OpenQA.Selenium;
-using System.Drawing;
 using System.Text.RegularExpressions;
 using GenerallyPositive.Browser;
 using ClosedXML.Excel;
 using Newtonsoft.Json.Linq;
-using System.Linq.Expressions;
-using System.Windows.Forms.DataVisualization.Charting;
 
 namespace GenerallyPositive
 {

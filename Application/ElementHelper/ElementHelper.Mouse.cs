@@ -17,30 +17,18 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
-using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
-using System.Threading;
-using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Forms;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Interactions;
-using OpenQA.Selenium.Support.UI;
 using static GenerallyPositive.Enums;
-using static GenerallyPositive.SelectorSettings;
-using Condition = System.Windows.Automation.Condition;
-using Desktops = GenerallyPositive.Browser.HiddenDesktop;
 
 namespace GenerallyPositive.Application
 {
     internal partial class ElementHelper
     {
         /// <summary>
-        /// Moves the mouse to each element matched by the selectors in currentUOW. A hidden desktop has no
-        /// mouse, so there it publishes a warning instead.
+        /// Moves the mouse to each element matched by the selectors in currentUOW. On a hidden desktop, which the
+        /// mouse cannot reach, the window there is sent the mouse's move.
         /// </summary>
         /// <param name="application">The Application the elements belong to</param>
         /// <param name="currentUOW">The unit of work whose selectors are used, the current one or the persistent one</param>
@@ -69,7 +57,31 @@ namespace GenerallyPositive.Application
 
                 foreach (GPALAutomationElement elem in elems)
                 {
-                    if (null != elem.Ae)
+                    // An item on an open Win32 menu on a hidden desktop is highlighted with arrow keys; its position
+                    // cannot be read there.
+                    (IntPtr Popup, int Moves, bool Greyed, bool Opens, int Depth) openMenuItem = false == HardwareReaches(application)
+                                                                                                 ? OpenMenuItemOf(application, elem)
+                                                                                                 : (IntPtr.Zero, 0, false, false, 0);
+
+                    if (IntPtr.Zero != openMenuItem.Popup)
+                    {
+                        GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Selector [{selector.Name}] is on an open menu, so it was highlighted with [{Math.Abs(openMenuItem.Moves)}] [{(0 > openMenuItem.Moves ? "Up" : "Down")}] keys there{(true == openMenuItem.Opens ? ", and its submenu opened with Right" : string.Empty)}.", application, GPALObjectType.Application);
+
+                        HighlightOnOpenMenu(application, openMenuItem.Popup, openMenuItem.Depth, openMenuItem.Moves);
+
+                        // resting the mouse on an item with a submenu opens it
+                        if (true == openMenuItem.Opens)
+                        {
+                            string menusBefore = MenuState(application);
+
+                            PostKeys(openMenuItem.Popup, VK_RIGHT, 1);
+                            UntilMenusChange(application, menusBefore);
+                        }
+
+                        if (++rowCount >= HowManyToActOn(application))
+                            break;
+                    }
+                    else if (null != elem.Ae)
                     {
                         if (0 == elem.Ae.Current.BoundingRectangle.Width && 0 == elem.Ae.Current.BoundingRectangle.Height)
                         {
@@ -77,15 +89,17 @@ namespace GenerallyPositive.Application
                             continue;
                         }
 
-                        // Hover is only a mouse position, so a hidden desktop cannot be hovered. Report it instead of
-                        // moving the real pointer.
-                        if (false == HardwareReaches(application))
-                        {
-                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Selector [{selector.Name}] cannot be moved to on a hidden desktop, since a hover is a mouse position and UIAutomation has no equivalent. Peek at the desktop to hover, or click, which does work there.", application, GPALObjectType.Application);
-                        }
-                        else if (Enums.InteractionType.Hardware == selector.InteractionType || true == application.applicationSettings.UseHardware)
+                        if (Enums.InteractionType.Hardware == selector.InteractionType || true == application.applicationSettings.UseHardware)
                         {
                             // same as hardware moveto
+                            HardwareMoveTo(application, elem.ImageMatch ?? elem, selector.OffsetX, selector.OffsetY);   // an image match moves to where the picture is
+                        }
+                        // UIAutomation's SetFocus throws on a hidden desktop, so there an element's own window is focused,
+                        // and one with no window is moved to without the focus
+                        else if (0 != elem.Ae.Current.BoundingRectangle.Width && 0 != elem.Ae.Current.BoundingRectangle.Height
+                                 && false == HardwareReaches(application))
+                        {
+                            FocusOnHiddenDesktop(application, elem.Ae);
                             HardwareMoveTo(application, elem.ImageMatch ?? elem, selector.OffsetX, selector.OffsetY);   // an image match moves to where the picture is
                         }
                         else if (0 != elem.Ae.Current.BoundingRectangle.Width && 0 != elem.Ae.Current.BoundingRectangle.Height)
@@ -136,18 +150,14 @@ namespace GenerallyPositive.Application
 
                 int rowCount = 0;
 
-                // Moving to an element uses the mouse only. A hidden desktop cannot do this (or right click).
-                if (false == HardwareReaches(application))
-                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Selector [{selector.Name}] cannot be moved to on a hidden desktop, since moving the pointer is the mouse and UIAutomation has no equivalent. Peek at the desktop to move there, or click, which does work.", application, GPALObjectType.Application);
-                else
-                    foreach (GPALAutomationElement elem in elems)
-                    {
-                        if (null != elem.Gae || null != elem.Ae)
-                            HardwareMoveTo(application, elem.ImageMatch ?? elem, selector.OffsetX, selector.OffsetY);   // an image match moves to where the picture is
+                foreach (GPALAutomationElement elem in elems)
+                {
+                    if (null != elem.Gae || null != elem.Ae)
+                        HardwareMoveTo(application, elem.ImageMatch ?? elem, selector.OffsetX, selector.OffsetY);   // an image match moves to where the picture is
 
-                        if (++rowCount >= HowManyToActOn(application))
-                            break;
-                    }
+                    if (++rowCount >= HowManyToActOn(application))
+                        break;
+                }
             }
         }
 
@@ -233,7 +243,10 @@ namespace GenerallyPositive.Application
                 && true == element.Ae.TryGetClickablePoint(out System.Windows.Point clickablePoint))
                 aimedAt = new System.Drawing.Point((int)clickablePoint.X, (int)clickablePoint.Y);
 
-            if (true == GPAL.SimulateMouse || true == application.CurrentUOW?.CurrentSelector?.SimulateMouse)
+            // the real mouse reaches only the desktop on screen; on a hidden desktop the window there is sent a move
+            if (null != application && false == HardwareReaches(application))
+                MouseOnHiddenDesktop(application, aimedAt, null, ModifierKeys.NONE);
+            else if (true == GPAL.SimulateMouse || true == application?.CurrentUOW?.CurrentSelector?.SimulateMouse)
                 HardwareHelper.MoveMouse(aimedAt.X, aimedAt.Y, 10, 10);    // up to 10 pixels of random offset on each axis
             else
                 HardwareHelper.MoveMouse(aimedAt.X, aimedAt.Y);
@@ -333,35 +346,91 @@ namespace GenerallyPositive.Application
             int offsetX, offsetY;
 
             // Click a control found by image at the matched point, not its middle. On a desktop a point is clicked with
-            // the mouse.
-            if (null != element.ImageMatch)
+            // the mouse, so on a hidden desktop, which the mouse cannot reach, the control itself is clicked.
+            if (null != element.ImageMatch && true == HardwareReaches(application))
                 element = element.ImageMatch;
             offsetX = selector.SelectorSettings.OffsetX;
             offsetY = selector.SelectorSettings.OffsetY;
 
-            // A menu item found through the Win32 menu is clicked by sending its command.
-            if (0 != element.MenuCommand)
+            bool hardware = Enums.InteractionType.Hardware == selector.InteractionType || true == application.applicationSettings.UseHardware;
+            (int Command, IntPtr Toolbar) toolbarButton = (ClickType.LeftClick == clickType || ClickType.LeftDoubleClick == clickType) && ModifierKeys.NONE == modifierKeys
+                                                          && false == hardware && false == HardwareReaches(application)
+                                                        ? ToolbarButtonOf(element)
+                                                        : (0, IntPtr.Zero);
+            // A Win32 menu item's position cannot be read on a hidden desktop, so it is reached with keys there, hardware
+            // or not.
+            bool menuKeys = ClickType.LeftClick == clickType && ModifierKeys.NONE == modifierKeys && false == HardwareReaches(application);
+            (IntPtr Popup, int Moves, bool Greyed, bool Opens, int Depth) openMenuItem = true == menuKeys ? OpenMenuItemOf(application, element) : (IntPtr.Zero, 0, false, false, 0);
+            (IntPtr Window, int Position, bool Greyed, bool Opens) menuBarItem = true == menuKeys ? MenuBarItemOf(application, element) : (IntPtr.Zero, 0, false, false);
+
+            // A menu item found through the Win32 menu is clicked by sending its command; a greyed out one does nothing.
+            if (0 != element.MenuCommand && true == element.MenuGreyed)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Selector [{selector.Name}] is a menu item that is greyed out, so its command [{element.MenuCommand}] was not sent.", application, GPALObjectType.Application);
+            else if (0 != element.MenuCommand)
             {
-                GPAL.PublishSimpleEvent(GPALEventType.DEBUG, $"Selector [{selector.Name}] is a menu item, so command [{element.MenuCommand}] was sent to the window it belongs to.", application, GPALObjectType.Application);
+                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Selector [{selector.Name}] is a menu item, so command [{element.MenuCommand}] was sent to the window it belongs to.", application, GPALObjectType.Application);
 
                 PostMessage(element.MenuWindow, WM_COMMAND, new IntPtr(element.MenuCommand), IntPtr.Zero);
             }
-            // Right click has no UIAutomation pattern and needs the mouse, so a hidden desktop cannot be right-clicked.
-            else if (ClickType.RightClick == clickType && false == HardwareReaches(application))
+            // A Win32 toolbar button on a hidden desktop is clicked by sending its command to the toolbar's parent, as
+            // the button does. InvokePattern on it takes the front window away from the user's desktop.
+            else if (0 != toolbarButton.Command)
             {
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Selector [{selector.Name}] cannot be right clicked on a hidden desktop, since UIAutomation offers no pattern for one. Peek at the desktop to right click there.", application, GPALObjectType.Application);
+                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Selector [{selector.Name}] is a toolbar button, so command [{toolbarButton.Command}] was sent to the window the toolbar belongs to.", application, GPALObjectType.Application);
+
+                PostMessage(GetParent(toolbarButton.Toolbar), WM_COMMAND, new IntPtr(toolbarButton.Command), toolbarButton.Toolbar);
             }
-            else if ((Enums.InteractionType.Hardware == selector.InteractionType || null != element.Gae || true == application.applicationSettings.UseHardware || ClickType.RightClick == clickType)
-                     && true == HardwareReaches(application))
+            else if ((IntPtr.Zero != openMenuItem.Popup && true == openMenuItem.Greyed) || (IntPtr.Zero != menuBarItem.Window && true == menuBarItem.Greyed))
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Selector [{selector.Name}] is a menu item that is greyed out, so it was not chosen.", application, GPALObjectType.Application);
+            // An item on an open Win32 menu on a hidden desktop is chosen with arrow keys and Enter. The menu reads the
+            // real pointer, not a click message, and InvokePattern leaves it open.
+            else if (IntPtr.Zero != openMenuItem.Popup)
+            {
+                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Selector [{selector.Name}] is on an open menu, so it was chosen with [{Math.Abs(openMenuItem.Moves)}] [{(0 > openMenuItem.Moves ? "Up" : "Down")}] keys and Enter there.", application, GPALObjectType.Application);
+
+                HighlightOnOpenMenu(application, openMenuItem.Popup, openMenuItem.Depth, openMenuItem.Moves);
+
+                // the item is chosen when its menu closes, or its submenu opens; keys sent before then would go to the menu
+                string menusBefore = MenuState(application);
+
+                PostKeys(openMenuItem.Popup, VK_RETURN, 1);
+                UntilMenusChange(application, menusBefore);
+            }
+            // A menu bar item on a hidden desktop is reached as Alt does: the menu bar, then Right keys to the item. Down
+            // opens its menu; Enter runs an item that has none.
+            else if (IntPtr.Zero != menuBarItem.Window)
+            {
+                // a menu already open is ended first, as a click on another menu bar item ends it
+                EndMenuModeOf(application, menuBarItem.Window);
+
+                string menusBefore = MenuState(application);
+
+                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Selector [{selector.Name}] is on the window's menu bar, so it was {(true == menuBarItem.Opens ? "opened" : "chosen")} with Alt, [{menuBarItem.Position}] Right keys and {(true == menuBarItem.Opens ? "Down" : "Enter")}.", application, GPALObjectType.Application);
+
+                // each step waits until the menu bar shows it
+                PostMessage(menuBarItem.Window, WM_SYSCOMMAND, new IntPtr(SC_KEYMENU), IntPtr.Zero);
+                UntilMenusChange(application, menusBefore);
+
+                if (0 < menuBarItem.Position)
+                {
+                    menusBefore = MenuState(application);
+                    PostKeys(menuBarItem.Window, VK_RIGHT, menuBarItem.Position);
+                    UntilMenusChange(application, menusBefore);
+                }
+
+                menusBefore = MenuState(application);
+                PostKeys(menuBarItem.Window, true == menuBarItem.Opens ? VK_DOWN : VK_RETURN, 1);
+                UntilMenusChange(application, menusBefore);
+            }
+            // Hardware asked for, an image match kept as a point, and a right click, which has no UIAutomation pattern,
+            // are clicked with the mouse, or with the mouse's messages on a hidden desktop.
+            else if (true == hardware || null != element.Gae || ClickType.RightClick == clickType)
                 HardwareClick(application, element, clickType, modifierKeys, offsetX, offsetY);
             else if (null != element.Ae)
-            {
                 UIAutomationClick(application, selector, element, clickType, modifierKeys);
-            }
-            // An image match is a screen position, so only the mouse can click it, and the mouse cannot reach a hidden
-            // desktop.
-            else
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Selector [{selector.Name}] is an image match, which only the mouse can click, and the mouse cannot reach [{application.applicationSettings.HiddenDesktopName}]. Peek at the desktop to click there.", application, GPALObjectType.Application);
+
+            // a click that opens a dialog or loads a list returns before the program has done it
+            SettleInput(application);
         }
 
         /// <summary>
@@ -372,7 +441,8 @@ namespace GenerallyPositive.Application
         /// Invoke, such as a WinForms tree item, opens or closes it through ExpandCollapsePattern.<br/>
         /// Middle, right and modified clicks have no pattern (Shift range selection has none), so they use the mouse.<br/>
         /// A control with no pattern uses the mouse; a pattern that throws falls back to the mouse and reports it.<br/>
-        /// <b>NOTE:</b> a control that can only be clicked with the mouse cannot be driven on a hidden desktop.
+        /// On a hidden desktop, which the mouse cannot reach, the mouse route sends the mouse's messages to the window at
+        /// the point.
         /// </summary>
         /// <param name="application">The Application the element belongs to</param>
         /// <param name="selector">The selector that found the element, used for offsets on the mouse route</param>
@@ -421,10 +491,12 @@ namespace GenerallyPositive.Application
             }
             else if (ClickType.LeftDoubleClick == clickType
                      && true == element.Ae.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out objPattern)
-                     && ExpandCollapseState.LeafNode != ((ExpandCollapsePattern)objPattern).Current.ExpandCollapseState)
+                     && ExpandCollapseState.LeafNode != ((ExpandCollapsePattern)objPattern).Current.ExpandCollapseState
+                     && (true == HardwareReaches(application) || ControlType.MenuItem != element.Ae.Current.ControlType || "Win32" != element.Ae.Current.FrameworkId))
             {
                 // A double click on a tree item with children opens it, or closes it when open. A WinForms tree item
-                // offers no InvokePattern, so this is the double click without the mouse.
+                // offers no InvokePattern, so this is the double click without the mouse. Not a Win32 menu on a hidden
+                // desktop, which opens through ExpandCollapsePattern only while the desktop is peeked at.
                 try
                 {
                     ExpandCollapsePattern expandCollapse = (ExpandCollapsePattern)objPattern;
@@ -478,9 +550,21 @@ namespace GenerallyPositive.Application
         /// <param name="OffsetY">Y offset, relative to the element, to click at; if 0 and <paramref name="OffsetX"/> is 0, a random point within the element is used</param>
         public static void HardwareClick(Application application, GPALAutomationElement element, ClickType clickType, ModifierKeys modifierKeys, int OffsetX = 0, int OffsetY = 0)
         {
-            // the real mouse reaches only the desktop on screen
+            // The real mouse reaches only the desktop on screen. On a hidden desktop the window at the point is sent the
+            // mouse's messages.
             if (false == HardwareReaches(application))
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Element [{NameOf(element)}] cannot be [{clickType}] clicked with the mouse on a hidden desktop. Peek at the desktop to click it there.", application, GPALObjectType.Application);
+                try
+                {
+                    System.Drawing.Point clickAt = HardwareMoveTo(application, element, OffsetX, OffsetY);
+
+                    GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Element [{NameOf(element)}] [{clickType}] clicked with modifiers [{Browser.Browser.GetModifierKeys(modifierKeys | application.HeldKeys)}] at [{clickAt.X},{clickAt.Y}] by sending the mouse's messages to the window there.", application, GPALObjectType.Application);
+
+                    MouseOnHiddenDesktop(application, clickAt, clickType, modifierKeys);
+                }
+                catch (ElementNotAvailableException ex)
+                {
+                    GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"The element to [{clickType}] could not be read for where it is, so it was not clicked.", application, GPALObjectType.Application, ex);
+                }
             else
                 try
                 {
@@ -523,7 +607,7 @@ namespace GenerallyPositive.Application
             // the elements' positions, so it survives resizes, re-sorts and other screens. A drag is the real mouse,
             // which reaches only the desktop on screen
             if (false == HardwareReaches(application))
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "A drag and drop cannot be done on a hidden desktop, since it is the real mouse. Peek at the desktop to drag there.", application, GPALObjectType.Application);
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "A drag and drop cannot be done on a hidden desktop, since it is the real mouse.", application, GPALObjectType.Application);
             else if (2 == selectors.Count)
                 DragToTarget(application, selectors[0], selectors[1], modifierKeys);
             else

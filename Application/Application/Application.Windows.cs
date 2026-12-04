@@ -16,20 +16,9 @@
 
 //extern alias mUIA;
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Windows.Automation;
-using GenerallyPositive.Browser;
-using GenerallyPositive.GPALForm;
-using static GenerallyPositive.Enums;
 // The HiddenDesktop property hides the static HiddenDesktop class, so the class is used through this alias. Browser
 // does the same.
-using Desktops = GenerallyPositive.Browser.HiddenDesktop;
 
 namespace GenerallyPositive.Application
 {
@@ -42,8 +31,7 @@ namespace GenerallyPositive.Application
         {
             get
             {
-                if (null != Process)
-                    ApplicationHelper.ShowWindow(Process.MainWindowHandle, 3);    // 1= SW_NORMAL - show normal, 3 = max, 2 = min
+                ApplicationHelper.ShowWindow(DrivenWindow(), 3);    // 1= SW_NORMAL - show normal, 3 = max, 2 = min
                 return this;
             }
         }
@@ -54,7 +42,7 @@ namespace GenerallyPositive.Application
         {
             get
             {
-                ApplicationHelper.ShowWindow(Process.MainWindowHandle, 2);    // 1= SW_NORMAL - show normal, 3 = max, 2 = min
+                ApplicationHelper.ShowWindow(DrivenWindow(), 2);    // 1= SW_NORMAL - show normal, 3 = max, 2 = min
                 return this;
             }
         }
@@ -65,9 +53,18 @@ namespace GenerallyPositive.Application
         {
             get
             {
-                ApplicationHelper.ShowWindow(Process.MainWindowHandle, 1);    // 1= SW_NORMAL - show normal, 3 = max, 2 = min
+                ApplicationHelper.ShowWindow(DrivenWindow(), 1);    // 1= SW_NORMAL - show normal, 3 = max, 2 = min
                 return this;
             }
+        }
+        /// <summary>
+        /// The handle of RootAutomationElement: the window Open found, or the one WaitForWindow or WaitForWindowRegex
+        /// found. Process.MainWindowHandle searches only the desktop GPAL runs on.
+        /// </summary>
+        /// <returns>Its handle; zero when there is no window</returns>
+        private IntPtr DrivenWindow()
+        {
+            return null == RootAutomationElement ? IntPtr.Zero : new IntPtr(RootAutomationElement.Current.NativeWindowHandle);
         }
         /// <summary>
         /// Resize the window last matched by WaitForWindow to the specified pixel dimensions.

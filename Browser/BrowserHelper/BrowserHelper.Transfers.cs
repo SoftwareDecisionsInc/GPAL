@@ -15,39 +15,12 @@
 // =============================================================================
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
-using System.Linq;
 using System.Net.Http;
-using System.Net.Sockets;
-using System.Net.WebSockets;
-using System.Runtime.InteropServices;
-using System.Text;
-using System.Text.Json;
 using System.Threading;
-using System.Threading.Tasks;
-using System.Windows.Controls.Primitives;
-using System.Windows.Forms;
-using DocumentFormat.OpenXml.Bibliography;
-using Microsoft.Win32;
-using Newtonsoft.Json.Linq;
 using OpenQA.Selenium;
-using OpenQA.Selenium.Chrome;
-using OpenQA.Selenium.Chromium;
-using OpenQA.Selenium.DevTools;
-using OpenQA.Selenium.Edge;
-using OpenQA.Selenium.Firefox;
-using OpenQA.Selenium.Support.UI;
-using static GenerallyPositive.Browser.BrowserHelper;
 using static GenerallyPositive.Enums;
-using System.Net.NetworkInformation;
-using System.Net;
-using System.Text.RegularExpressions;
 
 namespace GenerallyPositive.Browser
 {

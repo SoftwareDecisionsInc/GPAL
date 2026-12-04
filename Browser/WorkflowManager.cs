@@ -14,13 +14,10 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using OpenQA.Selenium;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
-using System.Threading.Tasks;
 using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive.Browser

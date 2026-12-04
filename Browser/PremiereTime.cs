@@ -15,16 +15,6 @@
 // =============================================================================
 
 using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Net;
-using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
-using System.Threading;
-using System.Windows.Forms;
-using static GenerallyPositive.Enums;
-using GenerallyPositive;
 
 namespace GenerallyPositive.Browser
 {

@@ -215,9 +215,9 @@ namespace GenerallyPositive
             }
 
             // Copy properties if specified
-            if (deepCopy == DeepCopy.Properties || deepCopy == DeepCopy.FieldsAndProperties)
+            if (deepCopy == DeepCopy.Properties || deepCopy == DeepCopy.FieldsAndProperties || deepCopy == DeepCopy.PublicProperties)
             {
-                PropertyInfo[] properties = sourceType.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                PropertyInfo[] properties = sourceType.GetProperties(BindingFlags.Instance | BindingFlags.Public | (DeepCopy.PublicProperties == deepCopy ? BindingFlags.Default : BindingFlags.NonPublic));
                 foreach (PropertyInfo property in properties)
                 {
                     if (property.GetIndexParameters().Length > 0 || // Skip indexers

@@ -21,10 +21,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text;
-using System.Threading.Tasks;
 using static GenerallyPositive.Enums;
-using System.Windows.Automation;
 using System.Collections.ObjectModel;
 
 namespace GenerallyPositive
@@ -291,8 +288,7 @@ namespace GenerallyPositive
                         {
                             if (elementIdx < elementNode.Count && null != elementNode[elementIdx])
                             {
-                                // hardware where the real keyboard reaches; on a hidden desktop, UIAutomation
-                                if (InteractionType.Hardware == elementNode[elementIdx].InteractionType && true == ElementHelper.HardwareReaches(application))
+                                if (InteractionType.Hardware == elementNode[elementIdx].InteractionType)
                                     ElementHelper.HardwareFillInFrom(application, new GPALAutomationElement(elementNode[elementIdx].AutomationElement), elementNode[elementIdx].OffsetX, elementNode[elementIdx].OffsetY, token.ToString(), writeMode);
                                 else
                                     ElementHelper.FillInFrom(application, elementNode[elementIdx].AutomationElement, elementNode[elementIdx], token.ToString(), writeMode);

@@ -14,30 +14,7 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using DocumentFormat.OpenXml.Office.CustomUI;
-using GenerallyPositive.Application;
-using GenerallyPositive.Browser;
 using GenerallyPositive.GPALForm;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Remote;
-using System;
-using System.Collections;
-using System.Collections.Generic;
-using Microsoft.Data.SqlClient;
-using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.IO;
-using System.Linq;
-using System.Net.Http;
-using System.Runtime.CompilerServices;
-using System.Text;
-using System.Threading.Tasks;
-using System.Windows.Automation;
-using System.Windows.Forms;
-using static GenerallyPositive.Browser.Browser;
-using static GenerallyPositive.Enums;
-using static GenerallyPositive.GPALForm.GPALForm;
 
 namespace GenerallyPositive
 {
@@ -758,6 +735,33 @@ namespace GenerallyPositive
                     Name = "BarItem" + controlCount++.ToString()
                 };
                 return tmp;
+            }
+        }
+
+        /// <summary>
+        /// An icon in the system tray: a tooltip, a right-click menu of GPAL.BarItem items, callbacks for a click, a
+        /// double-click and a balloon click, and balloons, which Windows 10 and 11 show as notifications. Give it to
+        /// GPAL.Form's WithMinimizeToTray, or end a program with no form on its ShowDialog.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// static IGPALTray tray = GPAL.Tray
+        ///     .WithText("FilingWatcher")
+        ///     .WithItem(exitItem)
+        ///     .WithBalloonTitle("New filing")
+        ///     .ToGPALObject();
+        ///
+        /// tray
+        ///     .Show()
+        ///     .ShowBalloon("[TSLA] filed an [8-K]");
+        /// </code>
+        /// </example>
+        /// <returns>Fluent interface to define the tray icon</returns>
+        public static IAllowTraySettings Tray
+        {
+            [Forms(Description = "An icon in the system tray with a tooltip, a right-click menu and balloons", Submenu = "Menus and Bars")] get
+            {
+                return new GPALTray();
             }
         }
 

@@ -18,17 +18,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Web;
-using System.Windows.Forms;
-using System.Xml.Serialization;
-using GenerallyPositive;
 using Newtonsoft.Json;
-using YamlDotNet.Serialization;
 using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive

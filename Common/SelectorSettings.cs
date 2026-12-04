@@ -17,13 +17,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using OpenQA.Selenium;
 using static GenerallyPositive.Enums;
 using static GenerallyPositive.Browser.Browser;
-using System.Windows.Automation;
 using GenerallyPositive.Application;
 
 namespace GenerallyPositive

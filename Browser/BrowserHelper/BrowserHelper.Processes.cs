@@ -15,39 +15,12 @@
 // =============================================================================
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.IO;
 using System.Linq;
-using System.Net.Http;
-using System.Net.Sockets;
-using System.Net.WebSockets;
-using System.Runtime.InteropServices;
-using System.Text;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Controls.Primitives;
-using System.Windows.Forms;
-using DocumentFormat.OpenXml.Bibliography;
-using Microsoft.Win32;
-using Newtonsoft.Json.Linq;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Chrome;
-using OpenQA.Selenium.Chromium;
-using OpenQA.Selenium.DevTools;
-using OpenQA.Selenium.Edge;
-using OpenQA.Selenium.Firefox;
-using OpenQA.Selenium.Support.UI;
-using static GenerallyPositive.Browser.BrowserHelper;
 using static GenerallyPositive.Enums;
-using System.Net.NetworkInformation;
-using System.Net;
-using System.Text.RegularExpressions;
 
 namespace GenerallyPositive.Browser
 {
@@ -140,7 +113,6 @@ namespace GenerallyPositive.Browser
         public static KillProcessesResult[] KillAllRunningWebDrivers()
         {
             List<KillProcessesResult> result = new List<KillProcessesResult>();
-            KillProcessesResult[] kpa = result.ToArray();
             alreadyUpdating = false;
 
             try
@@ -153,10 +125,10 @@ namespace GenerallyPositive.Browser
                 //GPAL.Browsers.Clear();
             } catch (Exception ex)
             {
-                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Unable to kill processes", ex);
+                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, "Unable to kill processes", null, GPALObjectType.None, ex);
             }
 
-            return kpa;
+            return result.ToArray();
         }
 
         // The drivers GPAL started and has not ended, by process id, with each one's start time so that another
@@ -295,7 +267,8 @@ namespace GenerallyPositive.Browser
                         aBrowser.BrowserSettings.PuppeteerCommunicator._isRunning = false;
                         aBrowser.BrowserSettings.PuppeteerCommunicator.Closed = true;
 
-                        aBrowser.PuppeteerCommunicator._readerReadyTcs.SetCanceled();
+                        // the pipe reader sets this when it starts, so only a wait still pending is canceled
+                        aBrowser.PuppeteerCommunicator._readerReadyTcs.TrySetCanceled();
 
                         if (false == aBrowser.PuppeteerCommunicator._usePipes)
                             aBrowser.PuppeteerCommunicator.CloseOutputWebSocketAsync().GetAwaiter();
@@ -343,8 +316,9 @@ namespace GenerallyPositive.Browser
                         aBrowser.BrowserSettings.Process?.CloseMainWindow();
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Unable to ask the [{aBrowser.BrowserSettings.BrowserType}] browser to close", aBrowser, GPALObjectType.Browser, ex);
             }
         }
 
@@ -368,19 +342,11 @@ namespace GenerallyPositive.Browser
         public static KillProcessesResult[] KillAllRunningProcesses(IBrowser browser)
         {
             List<KillProcessesResult> result = new List<KillProcessesResult>();
-            KillProcessesResult[] kpa = result.ToArray();
 
             try
             {
-                int browserCount = GPAL.Browsers.Count;
-
-                if (0 == browserCount)
-                {
-                    // no browsers: expected when the program used only forms, the converter or applications
-                    return kpa;
-                }
-
-                // the browser being closed, or every browser when the program exits
+                // the browser being closed, or every browser when the program exits. There are none when the program
+                // used only forms, the converter or applications.
                 foreach (Browser aBrowser in GPAL.Browsers)
                 {
                     if (aBrowser == browser || null == browser)
@@ -407,23 +373,28 @@ namespace GenerallyPositive.Browser
                                         result.Add(KillProcess(aBrowser.BrowserSettings.Process));
                                     }
                                 }
-                                catch
-                                { }
+                                catch (Exception ex)
+                                {
+                                    GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Unable to wait for or end the [{aBrowser.BrowserSettings.BrowserType}] browser process", aBrowser, GPALObjectType.Browser, ex);
+                                }
 
                             // The webdriver process is ours and holds no profile, so it is ended once its browser is
-                            // closed, by its process id. Drivers other programs run are left alone.
+                            // closed, by its process id. Drivers other programs run are left alone. The next launch
+                            // checks its driver for an update again.
                             if (true == aBrowser.UseSelenium)
                             {
                                 GPAL.PublishSimpleEvent(GPALEventType.INFO, ">>> Disposing browser driver");
+
+                                alreadyUpdating = false;
 
                                 EndDriver(aBrowser.BrowserSettings);
                             }
 
                             Thread.Sleep(1_000);
                         }
-                        catch
+                        catch (Exception ex)
                         {
-
+                            GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Unable to close the [{aBrowser.BrowserSettings.BrowserType}] browser", aBrowser, GPALObjectType.Browser, ex);
                         }
                         finally
                         {
@@ -438,7 +409,7 @@ namespace GenerallyPositive.Browser
             }
             catch (Exception ex)
             {
-                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Unable to kill processes", ex);
+                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, "Unable to kill processes", null, GPALObjectType.None, ex);
             }
 
             return result.ToArray();
@@ -496,28 +467,27 @@ namespace GenerallyPositive.Browser
         /// </summary>
         internal static void KillProcessTree(int pid)
         {
-            if (pid <= 0) return;
-
-            try
-            {
-                var startInfo = new ProcessStartInfo
+            if (0 < pid)
+                try
                 {
-                    FileName = "taskkill",
-                    Arguments = $"/PID {pid} /T /F",  // /T = tree, /F = force
-                    WindowStyle = ProcessWindowStyle.Hidden,
-                    CreateNoWindow = true,
-                    UseShellExecute = false
-                };
+                    var startInfo = new ProcessStartInfo
+                    {
+                        FileName = "taskkill",
+                        Arguments = $"/PID {pid} /T /F",  // /T = tree, /F = force
+                        WindowStyle = ProcessWindowStyle.Hidden,
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    };
 
-                using (Process taskkillProcess = Process.Start(startInfo))
-                {
-                    taskkillProcess?.WaitForExit(5000); // up to 5 seconds
+                    using (Process taskkillProcess = Process.Start(startInfo))
+                    {
+                        taskkillProcess?.WaitForExit(5000); // up to 5 seconds
+                    }
                 }
-            }
-            catch
-            {
-                // Ignore errors during cleanup (access denied, already dead, etc.)
-            }
+                catch (Exception ex)
+                {
+                    GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Unable to run taskkill on process [{pid}]", null, GPALObjectType.None, ex);
+                }
         }
         /// <summary>
         /// Kill the process (browser launched by MagicHelper or puppeteer
@@ -525,30 +495,32 @@ namespace GenerallyPositive.Browser
         /// <param name="process"></param>
         public static KillProcessesResult KillProcess(Process process)
         {
+            KillProcessesResult result = null;
+
             if (null != process)
             {
-                KillProcessesResult result = new KillProcessesResult();
+                result = new KillProcessesResult();
 
-                string Name = "";
                 try
                 {
-                    Name = process.ProcessName;
-                    result.Name = Name;
+                    result.Name = process.ProcessName;
                 }
                 catch (Exception)
                 {
                     // process has already exited, nothing to do
                     result.Success = true;
-                    return result;
                 }
 
-                process.Kill();
-                process.WaitForExit();
+                if (false == result.Success)
+                {
+                    process.Kill();
+                    process.WaitForExit();
 
-                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Killed process [{result.Name}]");
-                return result;
+                    GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Killed process [{result.Name}]");
+                }
             }
-            return null;
+
+            return result;
         }
 
         /// <summary>
@@ -569,49 +541,27 @@ namespace GenerallyPositive.Browser
 
             result.Found = processes.Count();
 
-            if (result.Found > 0)
-            {
-                foreach (var process in processes)
+            // one try each: a process that cannot be killed, such as one another user runs, is reported and left
+            foreach (var process in processes)
+                try
                 {
-                    do
-                    {
-                        try
-                        {
-                            process.Kill();
-                            process.WaitForExit(); // Wait for the process to finish
-                        }
-                        catch
-                        {
-
-                        }
-                    } while (false == process.HasExited);
+                    process.Kill();
+                    process.WaitForExit();
 
                     result.Killed++;
-                    result.Success = true;
-                    result.Found++;
 
                     GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Killed process [{processName}]");
                 }
-            }
-            else
-            {
-                result.Success = true;
-            }
+                catch (Exception ex)
+                {
+                    GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Unable to kill process [{processName}] [{process.Id}]", null, GPALObjectType.None, ex);
+                }
+
+            result.Success = result.Killed == result.Found;
 
             return result;
         }
 
-        /// <summary>
-        /// Finds the first TCP port, starting from <paramref name="startPort"/> up to 65535, that nothing is
-        /// listening on (a connection attempt fails with SocketException).
-        /// </summary>
-        /// <returns>The first free port number found</returns>
-        /// <summary>
-        /// Throws if a browser is already running on this run's profile.<br/>
-        /// Chromium would hand the command line to it and exit, dropping the debug port while appearing to succeed.
-        /// Reports the process id holding the profile.
-        /// </summary>
-        /// <exception cref="GPALException">Thrown when another browser already holds the profile</exception>
         /// <summary>
         /// True if <paramref name="ancestorId"/> is <paramref name="processId"/> or one of its ancestors. Matches a
         /// native messaging host's port announcement to the browser that started it when several start at once.
@@ -655,9 +605,9 @@ namespace GenerallyPositive.Browser
                         using (each)
                             retVal = Convert.ToInt32(each["ParentProcessId"]);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                GPAL.PublishSimpleEvent(GPALEventType.DEBUG, $"Could not ask who started process [{processId}]", null, GPALObjectType.Browser, ex);
+                GPAL.PublishSimpleEvent(GPALEventType.DEBUG, $"Could not ask who started process [{processId}]");
             }
 
             return retVal;

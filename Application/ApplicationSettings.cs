@@ -16,15 +16,8 @@
 
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Automation;
-using System.Windows.Forms;
-using OpenQA.Selenium;
-using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive.Application
 {
@@ -71,9 +64,6 @@ namespace GenerallyPositive.Application
 
         // True when this program's desktop was made for it alone (WithHiddenDesktop with no name), so Close releases it.
         internal bool HiddenDesktopOwned { get; set; } = false;
-
-        // Set once the hidden desktop's image warning has been published.
-        internal bool HiddenDesktopImageReported { get; set; } = false;
 
         internal IntPtr LastWindowHandle { get; set; } = IntPtr.Zero;
 

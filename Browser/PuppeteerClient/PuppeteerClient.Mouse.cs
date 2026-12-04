@@ -14,17 +14,7 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using System;
 using System.Collections.Generic;
-using System.Drawing;
-using System.IO;
-using System.Linq;
-using System.Security.Policy;
-using System.Threading.Tasks;
-using System.Windows.Controls.Primitives;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using OpenQA.Selenium;
 using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive.Browser

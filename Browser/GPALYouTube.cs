@@ -25,7 +25,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 using static GenerallyPositive.Enums;
-using GenerallyPositive;
 
 namespace GenerallyPositive.Browser
 {

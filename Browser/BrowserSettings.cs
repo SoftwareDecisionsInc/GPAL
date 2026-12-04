@@ -16,17 +16,11 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.Windows.Forms;
 using OpenQA.Selenium;
 using static GenerallyPositive.Enums;
 using System.Drawing;
-using System.Xml;
 using System.Diagnostics;
 using System.IO.Pipes;
-using System.IO;
 using Newtonsoft.Json.Linq;
 
 namespace GenerallyPositive.Browser

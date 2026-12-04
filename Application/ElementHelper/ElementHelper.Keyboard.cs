@@ -17,22 +17,11 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.Drawing;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
 using System.Threading;
-using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Forms;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Interactions;
-using OpenQA.Selenium.Support.UI;
 using static GenerallyPositive.Enums;
-using static GenerallyPositive.SelectorSettings;
-using Condition = System.Windows.Automation.Condition;
-using Desktops = GenerallyPositive.Browser.HiddenDesktop;
 
 namespace GenerallyPositive.Application
 {
@@ -122,7 +111,7 @@ namespace GenerallyPositive.Application
         {
             bool taken = false;
 
-            if ((Enums.InteractionType.Hardware == elementNode.InteractionType || true == application.applicationSettings.UseHardware) && true == HardwareReaches(application))
+            if (Enums.InteractionType.Hardware == elementNode.InteractionType || true == application.applicationSettings.UseHardware)
             {
                 HardwareFillInFrom(application, new GPALAutomationElement(ae), elementNode.OffsetX, elementNode.OffsetY, useText, writeMode);
 
@@ -210,7 +199,7 @@ namespace GenerallyPositive.Application
                 if (false == taken)
                 {
                     // Typing here is recovery, so NoFallbackRecoveryActions turns it off.
-                    if (false == GPAL.NoFallbackRecoveryActions && true == HardwareReaches(application))
+                    if (false == GPAL.NoFallbackRecoveryActions)
                     {
                         GPAL.PublishSimpleEvent(GPALEventType.DEBUG, $"[{ae.Current.ControlType.ProgrammaticName}] offers no way to write text into it, so it is typed into instead.", application, GPALObjectType.Application);
 
@@ -233,54 +222,77 @@ namespace GenerallyPositive.Application
         /// <param name="writeMode">How to write the text into the control (overwrite/insert/append)</param>
         public static void HardwareFillInFrom(Application application, GPALAutomationElement element, int offsetX, int offsetY, string text, WriteMode writeMode)
         {
-            ApplicationHelper.TopProcess(application.Process);
+            // a program on a hidden desktop has that desktop to itself
+            if (true == HardwareReaches(application))
+                ApplicationHelper.TopProcess(application.Process);
 
             HardwareFocus(application, element, offsetX, offsetY);
 
             if (WriteMode.Overwrite == writeMode)
             {
                 // CTRL-a selects the whole input, and the typed text replaces it
-                HardwareHelper.SendChar('a', ModifierKeys.Control, true);
+                if (true == HardwareReaches(application))
+                    HardwareHelper.SendChar('a', ModifierKeys.Control, true);
+                else
+                    PressKey(application, (byte)'A', ModifierKeys.Control);
                 Thread.Sleep(150);
             }
             else if (WriteMode.Append == writeMode)   // CTRL-End goto end of document
             {
-                HardwareHelper.SendKey(GPAL.VK_END, ModifierKeys.Control);
+                PressKey(application, GPAL.VK_END, ModifierKeys.Control);
                 Thread.Sleep(150);
             }
             else if (WriteMode.Insert == writeMode)   // CTRL-Home goto start of document
             {
-                HardwareHelper.SendKey(GPAL.VK_HOME, ModifierKeys.Control);
+                PressKey(application, GPAL.VK_HOME, ModifierKeys.Control);
                 Thread.Sleep(150);
             }
 
-            HardwareHelper.SendString(text, GPAL.TypingDelay);
+            TypeText(application, text);
 
             SettleInput(application);
         }
 
         /// <summary>
-        /// Waits until the application has processed the input just sent.
+        /// Waits until the application's window is responding, before an action and after a click or typing.
         /// </summary>
         /// <remarks>
-        /// keybd_event returns before the application reads the key. Returns once the process is input idle, or after
-        /// INPUT_SETTLE_MS.
+        /// WM_NULL does nothing. The window answers it the next time its thread reads its messages, so a window busy
+        /// in a long handler, or not responding, is waited for. The answer can come before keystrokes and posted
+        /// messages already waiting in the window's queue are handled, so it does not prove earlier input has been
+        /// processed. Process.WaitForInputIdle cannot tell a busy window at all: it waits only the first time a process
+        /// goes idle and returns at once after that. A window that has not answered in RESPONSE_WAIT_MS is reported
+        /// and the workflow goes on. Work a program does off its window's thread is not waited for; WaitFor on the
+        /// control that work produces covers that.
         /// </remarks>
-        /// <param name="application">The Application the input was sent to</param>
+        /// <param name="application">The Application to wait for</param>
         internal static void SettleInput(Application application)
         {
+            IntPtr window = IntPtr.Zero;
+
+            // the window the program was found by; a program not started yet, or whose window has closed, has none
             try
             {
-                application?.Process?.WaitForInputIdle(INPUT_SETTLE_MS);
+                window = new IntPtr(application?.RootAutomationElement?.Current.NativeWindowHandle ?? 0);
             }
             catch (Exception)
             {
-                // A process with no message loop, or one that has exited, has nothing to wait on. Neither is a failure.
             }
+
+            if (IntPtr.Zero != window
+                && IntPtr.Zero == SendMessageTimeout(window, WM_NULL, IntPtr.Zero, IntPtr.Zero, SMTO_NORMAL, RESPONSE_WAIT_MS, out IntPtr _)
+                && ERROR_TIMEOUT == Marshal.GetLastWin32Error())
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"The application's window did not respond within [{RESPONSE_WAIT_MS / 1000}] seconds, so the workflow goes on without it.", application, GPALObjectType.Application);
         }
 
-        // Maximum wait for an application to process input. Only reached by a process that never reports idle.
-        private const int INPUT_SETTLE_MS = 2_000;
+        // the longest wait for a window to answer; only a program that has stopped responding reaches it
+        private const uint RESPONSE_WAIT_MS = 30_000;
+        private const uint WM_NULL = 0x0000;
+        private const uint SMTO_NORMAL = 0x0000;
+        private const int ERROR_TIMEOUT = 1460;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
 
         /// <summary>
         /// Focuses each element matched by the unit of work's selectors, with UIAutomation SetFocus, or with a
@@ -314,7 +326,7 @@ namespace GenerallyPositive.Application
                 {
                     if (null != elem.Ae)
                     {
-                        if ((Enums.InteractionType.Hardware == selector.InteractionType || true == application.applicationSettings.UseHardware) && true == HardwareReaches(application))
+                        if (Enums.InteractionType.Hardware == selector.InteractionType || true == application.applicationSettings.UseHardware)
                         {
                             int offsetX, offsetY;
                             offsetX = selector.SelectorSettings.OffsetX;
@@ -322,6 +334,8 @@ namespace GenerallyPositive.Application
 
                             HardwareFocus(application, elem, offsetX, offsetY);   // hardwre focus will try to click in text inputs
                         }
+                        else if (false == HardwareReaches(application) && true == FocusOnHiddenDesktop(application, elem.Ae))
+                            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Selector [{selector.Name}] was focused through its window, since UIAutomation's SetFocus throws on a hidden desktop.", application, GPALObjectType.Application);
                         else
                         {
 

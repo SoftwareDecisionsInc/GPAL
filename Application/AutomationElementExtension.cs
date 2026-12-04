@@ -17,10 +17,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using static GenerallyPositive.Enums;
@@ -29,18 +25,24 @@ namespace GenerallyPositive.Application
 {
     internal static class AutomationElementExtension
     {
+        /// <summary>
+        /// Finds every element under this one whose property matches the string, at any depth.<br/>
+        /// Text matches the Name or the Value: a button, label or menu item shows its Name, and an edit box shows
+        /// its Value.
+        /// </summary>
+        /// <param name="element">The element to search under</param>
+        /// <param name="findByString">The text the property must equal</param>
+        /// <param name="conditionPropertyType">The property to match</param>
+        /// <returns>The matching elements, in tree order</returns>
         public static ReadOnlyCollection<GPALAutomationElement> FindElements(
             this AutomationElement element,
             string findByString,
-            ConditionPropertyType conditionPropertyType,
-            int idx = 0,
-            bool isRoot = false)
+            ConditionPropertyType conditionPropertyType)
         {
             if (element == null)
                 throw new ArgumentNullException(nameof(element));
 
-            PropertyCondition condition = null;
-            ControlType controlType = null;
+            Condition condition = null;
 
             switch (conditionPropertyType)
             {
@@ -51,8 +53,7 @@ namespace GenerallyPositive.Application
                     condition = new PropertyCondition(AutomationElement.ClassNameProperty, findByString);
                     break;
                 case ConditionPropertyType.ControlType:
-                    controlType = GetControlType(findByString);
-                    condition = new PropertyCondition(AutomationElement.ControlTypeProperty, controlType);
+                    condition = new PropertyCondition(AutomationElement.ControlTypeProperty, GetControlType(findByString));
                     break;
                 case ConditionPropertyType.Name:
                     condition = new PropertyCondition(AutomationElement.NameProperty, findByString);
@@ -60,27 +61,19 @@ namespace GenerallyPositive.Application
                 case ConditionPropertyType.Value:
                     condition = new PropertyCondition(ValuePattern.ValueProperty, findByString);
                     break;
+                case ConditionPropertyType.Text:
+                    condition = new OrCondition(
+                        new PropertyCondition(AutomationElement.NameProperty, findByString),
+                        new PropertyCondition(ValuePattern.ValueProperty, findByString));
+                    break;
                 default:
                     throw new ArgumentException("Unsupported ConditionPropertyType");
             }
 
-            TreeScope treeScope = isRoot ? TreeScope.Subtree : TreeScope.Children;
-
             List<GPALAutomationElement> tmpElems = new List<GPALAutomationElement>();
 
-            if (isRoot)
-            {
-                AutomationElement found = element.FindFirst(treeScope, condition);
-                if (found != null)
-                    tmpElems.Add(new GPALAutomationElement(found));
-            }
-            else
-            {
-                // Below the root, walk the children of the requested control type.
-                List<AutomationElement> automationElements = GetAllChildren(element, idx, controlType);
-                foreach (AutomationElement elem in automationElements)
-                    tmpElems.Add(new GPALAutomationElement(elem));
-            }
+            foreach (AutomationElement found in element.FindAll(TreeScope.Descendants, condition))
+                tmpElems.Add(new GPALAutomationElement(found));
 
             return new ReadOnlyCollection<GPALAutomationElement>(tmpElems);
         }
@@ -152,30 +145,6 @@ namespace GenerallyPositive.Application
             return elems;
         }
         */
-        private static List<AutomationElement> GetAllChildren(AutomationElement rootElement, int idx, ControlType controlType)
-        {
-            Condition condition = new PropertyCondition(AutomationElement.IsControlElementProperty, true);
-            TreeWalker walker = new TreeWalker(condition);
-            AutomationElement elementNode = walker.GetFirstChild(rootElement);
-            int cnt = 0;
-
-            if (null == elementNode) return null;
-
-            List<AutomationElement> automationElements = new List<AutomationElement>();
-
-            while (elementNode != null && cnt <= idx)   // only get as many children as we require
-            {
-                if (controlType == elementNode.Current.ControlType)
-                {
-                    automationElements.Add(elementNode);
-                    cnt++;
-                }
-
-                elementNode = walker.GetNextSibling(elementNode);
-            }
-
-            return automationElements;
-        }
         /// <summary>
         /// Returns the element's ValuePattern value, for short values (edit field, combo entry, spinner). Providers
         /// truncate long content; use <see cref="GetText"/> for a whole document.

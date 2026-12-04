@@ -17,34 +17,15 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.Drawing;
-using System.IO;
 using System.Linq;
-using System.Net;
-using System.Net.WebSockets;
-using System.Reflection;
-using System.Runtime.InteropServices;
-using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading;
-using System.Threading.Tasks;
-using System.Windows.Controls.Primitives;
-using System.Windows.Forms;
-using System.Windows.Threading;
 //using DocumentFormat.OpenXml.Bibliography;
 //using DocumentFormat.OpenXml.Drawing;
-using Microsoft.Win32;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Interactions;
-using OpenQA.Selenium.Support.UI;
-using Org.BouncyCastle.Security;
-using static GenerallyPositive.Browser.Puppeteer;
 using static GenerallyPositive.Enums;
-using static GenerallyPositive.SelectorSettings;
 using Keys = OpenQA.Selenium.Keys;
-using MatchType = GenerallyPositive.Enums.MatchType;
 
 namespace GenerallyPositive.Browser
 {

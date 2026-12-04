@@ -15,21 +15,10 @@
 // =============================================================================
 
 //extern alias mUIA;
-using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Windows.Automation;
-using GenerallyPositive.Browser;
-using GenerallyPositive.GPALForm;
 using static GenerallyPositive.Enums;
 // The HiddenDesktop property hides the static HiddenDesktop class, so the class is used through this alias. Browser
 // does the same.
-using Desktops = GenerallyPositive.Browser.HiddenDesktop;
 
 namespace GenerallyPositive.Application
 {

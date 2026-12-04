@@ -14,30 +14,12 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using DocumentFormat.OpenXml.Office.CustomUI;
-using GenerallyPositive.Application;
 using GenerallyPositive.Browser;
-using GenerallyPositive.GPALForm;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Remote;
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using Microsoft.Data.SqlClient;
-using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
-using System.Net.Http;
-using System.Runtime.CompilerServices;
-using System.Text;
-using System.Threading.Tasks;
-using System.Windows.Automation;
-using System.Windows.Forms;
-using static GenerallyPositive.Browser.Browser;
 using static GenerallyPositive.Enums;
-using static GenerallyPositive.GPALForm.GPALForm;
 
 namespace GenerallyPositive
 {
@@ -55,8 +37,7 @@ namespace GenerallyPositive
                 gpalSettings.SettingsLoaded = value;
             }
         }
-        // deep copy cannot copy to properties
-        private static GPALSettings gpalSettings = new GPALSettings(true);    // this will be initialized if we can't load from GPAL.yaml
+        private static GPALSettings gpalSettings = new GPALSettings(true);    // the defaults, which GPAL.yaml loads over when it exists
         private static string _settingsFilePath = "GPAL.yaml";
         public static GPALSettings GPALSettings
         {
@@ -173,7 +154,7 @@ namespace GenerallyPositive
                 return gpalSettings.NoFallbackRecoveryActions;
             }
         }
-        [Helper(Description = "Load GPAL's settings from GPAL.yaml or the given file, creating it with the defaults if it is missing")]
+        [Helper(Description = "Load GPAL's settings from GPAL.yaml or the given file; the defaults apply when it is missing")]
         public static void LoadSettings(GPALFile settingsFile = null)
         {
             bool hold = GPAL.PublishToConsole;
@@ -195,41 +176,43 @@ namespace GenerallyPositive
 
                     if (true == System.IO.File.Exists(resolvedFile.Filenames[0]))
                     {
-                        // Clear Corrected so it only lists this load's corrections.
-                        gpalSettings.Corrected.Clear();
+                        // The file is read into a separate object, and its values are copied onto the settings in use.
+                        // Only public properties are copied, so what code set internally (loggers, handlers, the engine)
+                        // stays as it is.
+                        GPALSettings given = new GPALSettings(true);
+                        GPALSettings fromFile = given;
+                        GPAL.Converter.WithInput(resolvedFile).SaveTo(ref fromFile);
 
-                        // load setting which contains default events to publish
-                        GPAL.Converter.WithInput(resolvedFile).SaveTo(ref gpalSettings);
-
-                        hold = GPAL.PublishToConsole;
-                        events = GPAL.GPALSettings.ConsoleEvents;
-
-                        // CAVEAT: a browser native app reads stdio as its message channel, so any output there disconnects it; GPAL_IS_SILENT=1 turns console output off
-                        if ("1" == Environment.GetEnvironmentVariable("GPAL_IS_SILENT"))
-                            GPAL.PublishToConsole = false;
-
-                        GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{resolvedFile.Filenames[0]}] loaded, using settings.", gpalSettings, GPALObjectType.Other);
-
-                        // A value GPAL could not use was replaced with its default. Save it so it is not corrected on
-                        // every start.
-                        if (0 < gpalSettings.Corrected.Count)
-                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{resolvedFile.Filenames[0]}] held values GPAL cannot use, set to their defaults and saved: {string.Join(", ", gpalSettings.Corrected)}", gpalSettings, GPALObjectType.Other);
-
-                        if (false == gpalSettings.Version.Equals(currentVersion))
-                            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{resolvedFile.Filenames[0]}] updated to current GPAL version [{currentVersion}].", gpalSettings, GPALObjectType.Other);
-
-                        if (0 < gpalSettings.Corrected.Count || false == gpalSettings.Version.Equals(currentVersion))
+                        // A file the converter cannot read leaves the object it was given in place; the converter has
+                        // published why.
+                        if (true == ReferenceEquals(given, fromFile))
+                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{resolvedFile.Filenames[0]}] could not be read, so the current settings are kept", gpalSettings, GPALObjectType.Other);
+                        else
                         {
+                            // An empty file converts to nothing, which means the defaults.
+                            fromFile = fromFile ?? given;
+                            ObjectCopier.DeepCopyObject(fromFile, gpalSettings, DeepCopy.PublicProperties);
+
+                            hold = GPAL.PublishToConsole;
+                            events = GPAL.GPALSettings.ConsoleEvents;
+
+                            // CAVEAT: a browser native app reads stdio as its message channel, so any output there disconnects it; GPAL_IS_SILENT=1 turns console output off
+                            if ("1" == Environment.GetEnvironmentVariable("GPAL_IS_SILENT"))
+                                GPAL.PublishToConsole = false;
+
+                            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{resolvedFile.Filenames[0]}] loaded, using settings.", gpalSettings, GPALObjectType.Other);
+
+                            // A value outside what GPAL accepts was set to the nearest it accepts for this run. Only
+                            // SaveSettings writes the file.
+                            if (0 < fromFile.Corrected.Count)
+                                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{resolvedFile.Filenames[0]}] held values outside what GPAL accepts, set to the nearest it accepts for this run: {string.Join(", ", fromFile.Corrected)}", gpalSettings, GPALObjectType.Other);
+
                             gpalSettings.Version = currentVersion;
-                            gpalSettings.Corrected.Clear();
-                            SaveSettings();
                         }
                     }
-                    else    // if file doesn't exist, initialize default settings and save a settings file, the user can then tweak those settings for next run/load
-                    {
-                        GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{resolvedFile.Filenames[0]}] does not exist. Using default settings and creating GPAL.yaml.", gpalSettings, GPALObjectType.Other);
-                        SaveSettings();
-                    }
+                    else if (settingsFile != null)
+                        // The defaults apply when there is no settings file. Only a file the workflow named is warned about.
+                        GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{resolvedFile.Filenames[0]}] does not exist, so the current settings are kept", gpalSettings, GPALObjectType.Other);
                 }
 
                 AIProvidersConfig.TryAutoLoad();
@@ -313,21 +296,22 @@ namespace GenerallyPositive
         /// When GPAL is unable to retrieve data from an element, this message will be placed in the grid.<br/>
         /// GPAL will always strive to give you as much data as possible until you get your selectors perfected.
         /// </summary>
-        /// <param name="message">The message to substitute for no data.<br/>"##UNABLE TO GET##" [default]</param>
+        /// <param name="message">The message to substitute for no data.<br/>"[UNABLE TO GET]" [default]</param>
         /// <returns>Fluent interface to specify more global settings</returns>
-        [GPALSettings(Description = "Substitue string when data cannot be retrieved for an element [##UNABLE TO GET## (default)]")]
-        public static IAllowGPALSettings WithDefaultErrorPlaceholder(string message = "##UNABLE TO GET##")
+        [GPALSettings(Description = "Substitute string when data cannot be retrieved for an element [[UNABLE TO GET] (default)]")]
+        public static IAllowGPALSettings WithDefaultErrorPlaceholder(string message = GenerallyPositive.GPALSettings.DefaultErrorPlaceholder)
         {
             GPALSettings.ErrorPlaceholder = message;
             return (IAllowGPALSettings)GPALSettings;
         }
         /// <summary>
-        /// Set the default timeout time in seconds to wait for a download to start
-        /// The default is 60 seconds
+        /// Sets how many seconds a download may take to start before GPAL gives up; once started it may go six times as
+        /// long without progress.
+        /// The default is 10 seconds
         /// </summary>
         /// <param name="seconds"></param>
         /// <returns></returns>
-        [GPALSettings(Description = "Set the default timeout for waiting for a download to start.")]
+        [GPALSettings(Description = "Seconds a download may take to start before GPAL gives up; once started it may go six times as long without progress. [10 (default)]")]
         public static IAllowGPALSettings WithDownloadTimeoutInSec([Seconds] int seconds)
         {
             GPALSettings.DownloadTimeoutInSec = seconds;
@@ -360,7 +344,7 @@ namespace GenerallyPositive
         }
         /// <summary>
         /// Automatically download and unzip the web driver that matches the version of the browser being run.
-        /// This uses setting which will be in the GPAL.yaml configuration file which is loaded on startup (or loaded on-demand with a path).
+        /// The setting is kept in GPAL.yaml when GPAL.SaveSettings writes it, and that file is loaded on startup (or on demand with a path).
         /// this is set to false by default, if used with no parameter the default is true.<br/>
         /// The driver is checked when the first browser launches, whatever its automation engine. Puppeteer and
         /// OttoMagic start no driver, but it is kept current for when a Selenium engine runs.
@@ -476,9 +460,9 @@ namespace GenerallyPositive
         ///     .WithSimulateMouse(true);
         /// </code>
         /// </example>
-        /// <param name="matchPercent">Image matching percentage [default is 80 (80%)]</param>
+        /// <param name="matchPercent">Image matching percentage [default is 67 (67%)]</param>
         /// <returns>Fluent interface to allow more GPAL settings</returns>
-        [GPALSettings(Description = "Image matching similarity percentage. [80 (default)]")]
+        [GPALSettings(Description = "Image matching similarity percentage. [67 (default)]")]
         public static IAllowGPALSettings WithImageMatchingPercentage([Percent] int matchPercent)
         {
             GPALSettings.WithImageMatchingPercentage(matchPercent);

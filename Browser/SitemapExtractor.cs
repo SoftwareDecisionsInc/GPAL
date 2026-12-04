@@ -20,10 +20,8 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
-using System.Windows.Forms;
 using System.Xml;
 using System.Xml.Linq;
-using GenerallyPositive;
 using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive.Browser

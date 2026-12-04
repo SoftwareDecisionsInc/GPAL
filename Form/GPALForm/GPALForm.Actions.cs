@@ -14,18 +14,10 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using OpenQA.Selenium;
 using System;
 using System.Collections.Generic;
-using System.Drawing;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.Windows.Forms;
-using System.Windows.Forms.DataVisualization.Charting;
-using static GenerallyPositive.GPALForm.GPALForm;
+using System.Runtime.InteropServices;
 using static GenerallyPositive.Enums;
-using GenerallyPositive.GPALForm;
 
 namespace GenerallyPositive.GPALForm
 {
@@ -190,9 +182,59 @@ namespace GenerallyPositive.GPALForm
             FormSettings.myForm.ResumeLayout();
             if (true == FormSettings.myForm.Visible)
                 FormSettings.myForm.Hide();
-            FormSettings.myForm.ShowDialog();
+
+            // started with no desktop, as RunAt.WindowsStart does, where Windows refuses a modal form: the form runs
+            // unseen, its callbacks and timers working, until it is hidden or closed, or Application.Exit is called
+            if (false == Environment.UserInteractive)
+            {
+                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"There is no desktop, so form [{FormSettings.myForm.Text}] runs unseen", this, GPALObjectType.GPALForm);
+                RunUnseen();
+            }
+            else
+                FormSettings.myForm.ShowDialog();
 
             return this;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool WaitMessage();
+
+        /// <summary>
+        /// ShowDialog without its modal loop: the form shows, a close from code hides it rather than disposing it, and
+        /// once it is hidden this returns, as ShowDialog does. Application.Exit closes it and returns too.
+        /// </summary>
+        private void RunUnseen()
+        {
+            GPALFormForm form = FormSettings.myForm;
+            // added last, so a handler of the program's that cancels the close has already had its say
+            System.Windows.Forms.FormClosingEventHandler hideInstead = (sender, e) =>
+            {
+                if (false == e.Cancel)
+                {
+                    // Application.Exit, a Windows shutdown and Task Manager close the form; anything else only hides it
+                    if (System.Windows.Forms.CloseReason.ApplicationExitCall != e.CloseReason
+                        && System.Windows.Forms.CloseReason.WindowsShutDown != e.CloseReason
+                        && System.Windows.Forms.CloseReason.TaskManagerClosing != e.CloseReason)
+                        e.Cancel = true;
+
+                    // hidden either way, which ends the loop below, since a closing form that is not modal is not hidden on .NET 10
+                    form.Hide();
+                }
+            };
+
+            form.FormClosing += hideInstead;
+            form.Show();
+
+            // the messages the form, its controls and its timers need, until it is hidden or gone
+            while (true == form.Visible && false == form.IsDisposed)
+            {
+                System.Windows.Forms.Application.DoEvents();
+
+                if (true == form.Visible && false == form.IsDisposed)
+                    WaitMessage();
+            }
+
+            form.FormClosing -= hideInstead;
         }
         /// <summary>
         /// Show the GPAL form so it may be automated by tokens. Use ShowDialog when the form workflow ends.<br/>

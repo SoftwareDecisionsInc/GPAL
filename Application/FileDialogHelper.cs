@@ -653,14 +653,12 @@ namespace GenerallyPositive.Application
             }
             else if (true == MsaaHelper.Press(application, button))
                 pressed = true;
-            else if (true == ElementHelper.HardwareReaches(application))
+            else
             {
                 ElementHelper.HardwareClick(application, new GPALAutomationElement(button), ClickType.LeftClick, ModifierKeys.NONE);
 
                 pressed = true;
             }
-            else
-                GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"The file dialog's [{what}] button cannot be pressed and the mouse cannot reach it here.", application, GPALObjectType.Application);
 
             if (true == pressed)
             {

@@ -14,19 +14,14 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using DocumentFormat.OpenXml.Drawing;
-using GenerallyPositive.Application;
 using OpenQA.Selenium;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
-using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 using static GenerallyPositive.Browser.Browser;
 using static GenerallyPositive.Enums;
-using static GenerallyPositive.GPAL;
 
 namespace GenerallyPositive.Browser
 {
@@ -202,8 +197,8 @@ namespace GenerallyPositive.Browser
         IAllowBrowserSettingsOrGoTo WithDownloadLocation(string downloadPat);
         [Settings(Description = "Use websockets to download for Right Click and Download", Submenu = "Downloads")]
         IAllowBrowserSettingsOrGoTo WithUseDirectDownload(bool trueFalse = false);
-        [Settings(Description = "Set the time in seconds to wait for a download to finish before giving up.", Submenu = "Downloads")]
-        IAllowBrowserSettingsOrGoTo WithDownloadTimeoutInSec(int seconds = 60);
+        [Settings(Description = "Seconds a download may take to start before GPAL gives up; once started it may go six times as long without progress. [the GPAL setting, 10 unless changed (default)]", Submenu = "Downloads")]
+        IAllowBrowserSettingsOrGoTo WithDownloadTimeoutInSec(int seconds = 0);
         [Settings(Description = "Set the HTTP referrer to use when navigating every subsequent Get/Goto. Use empty string to clear.", Submenu = "Stealth")]
         IAllowBrowserSettingsOrGoTo WithUseReferrer(string referrer = "");
         [Settings(Description = "Set the user agent to use with any Goto or Get for the rest of the browser sessions", Submenu = "Stealth")]
@@ -418,9 +413,17 @@ namespace GenerallyPositive.Browser
     }
     public interface IAllowScrolling
     {
-        [Action(Description = "Scroll the specified web element n pixels horizontally", Submenu = "Element")]
+        [Action(Description = "Scroll the selected element horizontally by n pixels; negative scrolls left", Submenu = "Element")]
+        IAllowBrowserActionOrAnySelector ScrollHorizontal([Pixels] int pixels);
+        [Action(Description = "Scroll the selected element vertically by n pixels; negative scrolls up", Submenu = "Element")]
+        IAllowBrowserActionOrAnySelector ScrollVertical([Pixels] int pixels);
+        [Action(Description = "Scroll the selected element horizontally to n pixels from its left edge", Submenu = "Element")]
+        IAllowBrowserActionOrAnySelector ScrollHorizontalTo([Pixels] int pixels);
+        [Action(Description = "Scroll the selected element vertically to n pixels from its top", Submenu = "Element")]
+        IAllowBrowserActionOrAnySelector ScrollVerticalTo([Pixels] int pixels);
+        [Obsolete("Use ScrollHorizontal. ScrollElementHorizontal is removed in 2.0.")]
         IAllowBrowserActionOrAnySelector ScrollElementHorizontal([Pixels] int scrollAmountInPixels);
-        [Action(Description = "Scroll the specified web element n pixels vertically", Submenu = "Element")]
+        [Obsolete("Use ScrollVertical. ScrollElementVertical is removed in 2.0.")]
         IAllowBrowserActionOrAnySelector ScrollElementVertical([Pixels] int scrollAmountInPixels);
     }
     public interface IAllowWindowScrollBy
@@ -429,6 +432,10 @@ namespace GenerallyPositive.Browser
         IAllowBrowserActionOrAnySelector ScrollWindowHorizontal(int scrollAmount);
         [Browser(Description = "Scroll the browser window veritcally by scrollAmount pixels", Submenu = "Scrolling")]
         IAllowBrowserActionOrAnySelector ScrollWindowVertical(int scrollAmount);
+        [Browser(Description = "Scroll the browser window horizontally to n pixels from the page's left edge", Submenu = "Scrolling")]
+        IAllowBrowserActionOrAnySelector ScrollWindowHorizontalTo([Pixels] int pixels);
+        [Browser(Description = "Scroll the browser window vertically to n pixels from the page's top", Submenu = "Scrolling")]
+        IAllowBrowserActionOrAnySelector ScrollWindowVerticalTo([Pixels] int pixels);
     }
     public interface IAllowWindowActions
     {

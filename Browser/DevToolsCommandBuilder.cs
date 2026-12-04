@@ -14,21 +14,10 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Drawing;
-using System.IO;
 using System.Linq;
-using System.Net.WebSockets;
-using System.Runtime.InteropServices;
-using System.Text;
 //using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using static GenerallyPositive.Browser.Puppeteer;
 using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive.Browser

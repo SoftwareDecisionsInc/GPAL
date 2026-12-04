@@ -14,14 +14,6 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Net.Http;
-using System.Threading.Tasks;
-using DocumentFormat.OpenXml.Office2019.Drawing.Diagram11;
-using GenerallyPositive.Browser;
 using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive
@@ -145,6 +137,41 @@ namespace GenerallyPositive
         {
             int vPixels = 0;
             WithEndpoint(ApiEndpoint.ScrollWindow).WithHPixels(hPixels).WithVPixels(vPixels);
+            WithHttpMethod("POST");
+            return this;
+        }
+
+        /// <summary>
+        /// An OttoMagic element scroll to a position on one axis. Only that axis is sent, with scrollTo set, so the
+        /// other axis stays where it is.
+        /// </summary>
+        /// <param name="elementId">The element's css</param>
+        /// <param name="vertical">True for the vertical axis, false for horizontal</param>
+        /// <param name="pixels">Where to scroll to</param>
+        /// <returns>Fluent interface to execute the request</returns>
+        internal IAllowRESTExecution ScrollElementTo(string elementId, bool vertical, int pixels)
+        {
+            object to = true == vertical ? (object)new { vPixels = pixels, scrollTo = true } : new { hPixels = pixels, scrollTo = true };
+
+            WithEndpoint(ApiEndpoint.ScrollElement).WithElementId(elementId);
+            _parameters = null == _parameters ? to : MergeParameters(_parameters, to);
+            WithHttpMethod("POST");
+            return this;
+        }
+
+        /// <summary>
+        /// An OttoMagic window scroll to a position on one axis. Only that axis is sent, with scrollTo set, so the
+        /// other axis stays where it is.
+        /// </summary>
+        /// <param name="vertical">True for the vertical axis, false for horizontal</param>
+        /// <param name="pixels">Where to scroll to</param>
+        /// <returns>Fluent interface to execute the request</returns>
+        internal IAllowRESTExecution ScrollWindowTo(bool vertical, int pixels)
+        {
+            object to = true == vertical ? (object)new { vPixels = pixels, scrollTo = true } : new { hPixels = pixels, scrollTo = true };
+
+            WithEndpoint(ApiEndpoint.ScrollWindow);
+            _parameters = null == _parameters ? to : MergeParameters(_parameters, to);
             WithHttpMethod("POST");
             return this;
         }

@@ -16,21 +16,12 @@
 
 using GenerallyPositive.Browser;
 using GenerallyPositive.GPALForm;
-using MimeKit;
-using OpenQA.Selenium;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
-using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
-using System.Windows.Forms.DataVisualization.Charting;
 using static GenerallyPositive.Enums;
 using static GenerallyPositive.GPAL;
-using static GenerallyPositive.GPALForm.GPALForm;
-using static GenerallyPositive.GPALSettings;
-using static GenerallyPositive.RESTClient;
 
 namespace GenerallyPositive
 {
@@ -170,7 +161,7 @@ namespace GenerallyPositive
         IAllowGPALSettings WithExceptionHandlerEvents(GPALEventType eventTypes);
         [Settings(Description = "Which GPAL events reach the form control. [all (default)]")]
         IAllowGPALSettings WithControlEvents(GPALEventType eventTypes);
-        [GPALSettings(Description = "Set the default timeout for waiting for a download to start.")]
+        [GPALSettings(Description = "Seconds a download may take to start before GPAL gives up; once started it may go six times as long without progress. [10 (default)]")]
         IAllowGPALSettings WithDownloadTimeoutInSec([Seconds] int seconds);
         [GPALSettings(Description = "Print stack track when GPAL prints it's own published messages (PublishToConsole/PublishToDebug == true). [false (default)]")]
         IAllowGPALSettings WithPublishStackTrace(bool trueFalse = true);
@@ -182,8 +173,8 @@ namespace GenerallyPositive
         IAllowGPALSettings WithExceptionHandler(EventHandler<GPALEventArgs> ExceptionEventHandler);
         [GPALSettings(Description = "Handler to receive GPAL Information events")]
         IAllowGPALSettings WithInformationHandler(EventHandler<GPALEventArgs> InformationEventHandler);
-        [GPALSettings(Description = "Image matching similarity percentage. [80 (default)]")]
-        IAllowGPALSettings WithImageMatchingPercentage(int matchPercent = 80);
+        [GPALSettings(Description = "Image matching similarity percentage. [67 (default)]")]
+        IAllowGPALSettings WithImageMatchingPercentage(int matchPercent = 67);
         [GPALSettings(Description = "How many nodes a YAML payload may hold before GPAL stops writing aliases for shared references. Above it a shared reference is written out again instead of as an alias, which is what keeps a large flat collection from stalling. A graph that holds a cycle always keeps its aliases, because YAML cannot write a cycle without them. 0 never stops")]
         IAllowGPALSettings WithYamlAliasLimit(int nodeLimit = 5000);
         [GPALSettings(Description = "Simulate moving the mouse for every action (implies .WithHardware). [false (default)]")]
@@ -194,10 +185,10 @@ namespace GenerallyPositive
         IAllowGPALSettings WithDriverLocation([Directory(Description = "Global location for browser drivers. [./ (default)(same dir as exe)]")] string driverPath = "./");
         [GPALSettings(Description = "The folder GPAL writes its own throwaway files to")]
         IAllowGPALSettings WithTempDirectory([Directory(Description = "Where GPAL writes files it created itself and nobody asked to keep. [GPALfilesSafeToDelete beside the exe (default)]")] string tempPath);
-        [GPALSettings(Description = "Set the default location to store temporary profiles if WithDefaultDataDir is not used. default [C:\\profiles]. Also saved in GPAL.yaml that loads on startup.")]
-        IAllowGPALSettings WithTempProfileParentDirectory([Directory(Description = "Global location for temp profiles. [c:\\profiles (default)(saved in GPAL.yaml that is loaded on startup)]")] string tempProfileDirectory);
-        [GPALSettings(Description = "Substitue string when data cannot be retrieved for an element [##UNABLE TO GET## (default)]")]
-        IAllowGPALSettings WithDefaultErrorPlaceholder(string message = "##UNABLE TO GET##");
+        [GPALSettings(Description = "Set the default location to store temporary profiles if WithDefaultDataDir is not used. default [C:\\Profiles\\]. GPAL.SaveSettings writes it to GPAL.yaml, which loads on startup.")]
+        IAllowGPALSettings WithTempProfileParentDirectory([Directory(Description = "Global location for temp profiles. [C:\\Profiles\\ (default)(GPAL.SaveSettings writes it to GPAL.yaml, which loads on startup)]")] string tempProfileDirectory);
+        [GPALSettings(Description = "Substitute string when data cannot be retrieved for an element [[UNABLE TO GET] (default)]")]
+        IAllowGPALSettings WithDefaultErrorPlaceholder(string message = GPALSettings.DefaultErrorPlaceholder);
         [GPALSettings(Description = "The automation engine for every browser that does not name its own [PuppeteerPort (default)]")]
         IAllowGPALSettings WithAutomationEngine(AutomationEngine automationEngine = AutomationEngine.PuppeteerPort);
         [GPALSettings(Description = "Keep the Chrome, Edge or Firefox web driver matching the browser, downloading it when the browser has moved on. Checked when the first browser launches, whatever its automation engine")]
@@ -782,6 +773,35 @@ namespace GenerallyPositive
         IAllowNotifyActions Send(string message);
     }
     #endregion <Notify Interfaces>
+    #region <Schedule Interfaces>
+    public interface IGPALSchedule : IAllowScheduleActions
+    { }
+    // A schedule takes WithEvery or WithCron, one of the two, so GPAL.Schedule offers only these and neither is
+    // offered again once one is called
+    public interface IAllowScheduleTiming
+    {
+        [Settings(Description = "Runs the schedule every so often, counted from Start")]
+        IAllowScheduleSettings WithEvery(TimeSpan interval);
+        [Settings(Description = "Runs the schedule at the times a cron names, in the computer's own time zone: minute, hour, day of the month, month and day of the week, such as */15 9-16 * * 1-5")]
+        IAllowScheduleSettings WithCron(string cronExpression);
+    }
+    public interface IAllowScheduleSettings : IAllowToGPALObject<IGPALSchedule>, IAllowScheduleActions
+    {
+        [Settings(Description = "Runs the callback once as soon as Start is called, then on the timetable")]
+        IAllowScheduleSettings WithRunAtStart(bool runAtStart = true);
+        [Callback(Description = "The handler run at each time, off the form's thread; an exception it throws is published and the schedule keeps running")]
+        IAllowScheduleSettings WithCallback(EventHandler handler);
+    }
+    public interface IAllowScheduleActions
+    {
+        [Action(Description = "Starts the schedule; it runs until Stop or the end of the program")]
+        IAllowScheduleActions Start();
+        [Action(Description = "Stops the schedule; a run already going finishes")]
+        IAllowScheduleActions Stop();
+        [Data(Description = "The next time the callback runs, in the computer's own time; null when the schedule is not running")]
+        DateTime? NextRun { get; }
+    }
+    #endregion <Schedule Interfaces>
     #region Grid
     public interface IGPALGrid<T> : IAllowGridActions<T>, IEnumerable<List<T>> // , ICloneable
     {
@@ -844,15 +864,15 @@ namespace GenerallyPositive
     {
         [Settings(Description = "The IMAP server to receive from, by host name")]
         IAllowEmailServerSettingsAndName WithIMAPServerName(string serverName);
-        [Settings(Description = "The port the IMAP server listens on")]
+        [Settings(Description = "The port the IMAP server listens on, 993 when not set")]
         IAllowEmailServerSettingsAndName WithIMAPPortNum([Port] int portNum);
         [Settings(Description = "The POP3 server to receive from, by host name")]
         IAllowEmailServerSettingsAndName WithPOPServerName(string serverName);
-        [Settings(Description = "The port the POP3 server listens on")]
+        [Settings(Description = "The port the POP3 server listens on, 110 when not set")]
         IAllowEmailServerSettingsAndName WithPOPPortNum([Port] int portNum);
         [Settings(Description = "The SMTP server to send through, by host name")]
         IAllowEmailServerSettingsAndName WithSMTPServerName(string serverName);
-        [Settings(Description = "The port the SMTP server listens on")]
+        [Settings(Description = "The port the SMTP server listens on, 465 when not set")]
         IAllowEmailServerSettingsAndName WithSMTPPortNum([Port] int portNum);
         [Settings(Description = "Send even when the server's certificate cannot be validated. Off unless asked for, and it means nothing checks who is on the other end")]
         IAllowEmailServerSettingsAndName WithAcceptAnyCertificate(bool acceptAnyCertificate);
@@ -911,7 +931,7 @@ namespace GenerallyPositive
     {
         [Settings(Description = "Fetch only the messages the server still has as unread. Every message when false, which is the default.")]
         IAllowEmailEnvelopeAndActions WithUnreadOnly(bool unreadOnly);
-        [Settings(Description = "The most messages one Receive may fetch, newest first. Every message by default.")]
+        [Settings(Description = "The most messages one Receive may fetch, newest first. Every message by default or when 0; below 0 fetches 1.")]
         IAllowEmailEnvelopeAndActions WithMaxMessages(int maxMessages);
     }
     public interface IAllowName { [Settings(Description = "Sets the display name on the address added just before this call, whether that was the from, a to, a cc or a bcc")] IAllowEmailEnvelopeAndActions WithName(string name); }
@@ -932,6 +952,170 @@ namespace GenerallyPositive
         , IAllowEmailReceiveOptions
     { }
     #endregion <Email Interfaces>
+    #region Network
+    // The settings and actions the GPAL.Network objects share, generic so each returns its own interface and an
+    // object's own settings stay available after a shared one
+    public interface IAllowHostSetting<TNext>
+    {
+        [Settings(Description = "The server to connect to, by host name or address")]
+        TNext WithHost(string host);
+    }
+    public interface IAllowPortSetting<TNext>
+    {
+        [Settings(Description = "The port the server listens on. 22 for SFTP and SSH, 21 for FTP and FTPS, 990 for implicit FTPS and 443 for Certificate when not set; Port needs one")]
+        TNext WithPort([Port] int port);
+    }
+    public interface IAllowNetworkTimeout<TNext>
+    {
+        [Settings(Description = "How long the server is given to answer before the check gives up. 5 seconds for Ping and Port and 10 for Certificate when not set")]
+        TNext WithTimeout(TimeSpan timeout);
+    }
+    public interface IAllowRemoteSettings<TNext> : IAllowHostSetting<TNext>, IAllowPortSetting<TNext>
+    {
+        [Settings(Description = "The credential to sign in with, whose username and password win over WithUserName and WithPassword")]
+        TNext WithCredentials(ICredentials credentials);
+        [Settings(Description = "The account name to sign in with")]
+        TNext WithUserName(string userName);
+        [Settings(Description = "The password to sign in with, which is also the passphrase of a private key that has one")]
+        TNext WithPassword([Password] string password);
+    }
+    public interface IAllowSshKeySettings<TNext>
+    {
+        [Settings(Description = "A private key file to sign in with, as well as or instead of a password")]
+        TNext WithPrivateKey(GPALFile privateKeyFile);
+        [Settings(Description = "The server's host key fingerprint, SHA256:..., as ssh-keygen -l shows it. A server that offers another key is refused. When not set, any key is accepted and its fingerprint is published so it can be pinned here")]
+        TNext WithHostKeyFingerprint(string fingerprint);
+    }
+    public interface IAllowFtpModeSettings<TNext>
+    {
+        [Settings(Description = "Passive mode, where the client opens the data connection, which is the default and what firewalls allow. False for active mode")]
+        TNext WithPassiveMode(bool passiveMode);
+    }
+    public interface IAllowFtpsSettings<TNext>
+    {
+        [Settings(Description = "Connect even when the server's certificate cannot be validated. Off unless asked for, and it means nothing checks who is on the other end")]
+        TNext WithAcceptAnyCertificate(bool acceptAnyCertificate);
+        [Settings(Description = "Implicit TLS, where the connection is encrypted from its first byte, usually on port 990. False for explicit TLS, the default, which starts plain and upgrades")]
+        TNext WithImplicitTls(bool implicitTls);
+    }
+    public interface IAllowFileTransferSettings<TNext>
+    {
+        [Settings(Description = "The folder on the server to list, download from, upload to and delete in. The folder the server starts in when not set")]
+        TNext WithRemoteDirectory(string remoteDirectory);
+        [Settings(Description = "Which files Download and List take, by name with * and ?, such as *.csv. Every file when not set")]
+        TNext WithFilePattern(string filePattern);
+        [Settings(Description = "Delete each file from the server once it has been downloaded")]
+        TNext WithDeleteAfterDownload(bool deleteAfterDownload);
+    }
+    public interface IAllowFileTransferActions<TNext>
+    {
+        [Action(Description = "Download the files in the remote directory that match the file pattern into a local folder, replacing files of the same name")]
+        TNext Download(GPALFile localFolder);
+        [Action(Description = "Upload the files into the remote directory, replacing files of the same name")]
+        TNext Upload(GPALFile files);
+        [Action(Description = "List the files in the remote directory that match the file pattern")]
+        TNext List(out List<RemoteFile> remoteFiles);
+        [Action(Description = "Delete a file from the remote directory, by name")]
+        TNext Delete(string remoteName);
+    }
+    public interface IAllowSSHCommand<TNext>
+    {
+        [Settings(Description = "The command RunCommand runs on the server")]
+        TNext WithCommand(string command);
+        [Action(Description = "Run the command on the server; its exit code is on LastExitCode")]
+        TNext RunCommand();
+        [Action(Description = "Run the command on the server and hand back what it wrote; its exit code is on LastExitCode")]
+        TNext RunCommand(out string output);
+    }
+    // What every GPAL.Network object reports after an action
+    public interface IGPALHost
+    {
+        string Host { [Data(Description = "The server connected to")] get; }
+        // why the last action failed, or null when it did not
+        NetworkError LastError { [Data(Description = "The last failure, or null when the last action did not fail")] get; }
+    }
+    // and the port, for every one but Ping
+    public interface IGPALRemote : IGPALHost
+    {
+        int Port { [Data(Description = "The port on it")] get; }
+    }
+    public interface IAllowSFtpSettingsAndActions : IAllowRemoteSettings<IAllowSFtpSettingsAndActions>
+        , IAllowSshKeySettings<IAllowSFtpSettingsAndActions>
+        , IAllowFileTransferSettings<IAllowSFtpSettingsAndActions>
+        , IAllowFileTransferActions<IAllowSFtpSettingsAndActions>
+        , IAllowToGPALObject<IGPALSFtp>
+    { }
+    public interface IGPALSFtp : IAllowSFtpSettingsAndActions, IGPALRemote
+    {
+        string HostKeyFingerprint { [Data(Description = "The fingerprint of the host key the server offered on the last connection")] get; }
+    }
+    public interface IAllowFtpSettingsAndActions : IAllowRemoteSettings<IAllowFtpSettingsAndActions>
+        , IAllowFtpModeSettings<IAllowFtpSettingsAndActions>
+        , IAllowFileTransferSettings<IAllowFtpSettingsAndActions>
+        , IAllowFileTransferActions<IAllowFtpSettingsAndActions>
+        , IAllowToGPALObject<IGPALFtp>
+    { }
+    public interface IGPALFtp : IAllowFtpSettingsAndActions, IGPALRemote { }
+    public interface IAllowFtpsSettingsAndActions : IAllowRemoteSettings<IAllowFtpsSettingsAndActions>
+        , IAllowFtpModeSettings<IAllowFtpsSettingsAndActions>
+        , IAllowFtpsSettings<IAllowFtpsSettingsAndActions>
+        , IAllowFileTransferSettings<IAllowFtpsSettingsAndActions>
+        , IAllowFileTransferActions<IAllowFtpsSettingsAndActions>
+        , IAllowToGPALObject<IGPALFtps>
+    { }
+    public interface IGPALFtps : IAllowFtpsSettingsAndActions, IGPALRemote { }
+    public interface IAllowSSHSettingsAndActions : IAllowRemoteSettings<IAllowSSHSettingsAndActions>
+        , IAllowSshKeySettings<IAllowSSHSettingsAndActions>
+        , IAllowSSHCommand<IAllowSSHSettingsAndActions>
+        , IAllowToGPALObject<IGPALSSH>
+    { }
+    public interface IGPALSSH : IAllowSSHSettingsAndActions, IGPALRemote
+    {
+        string HostKeyFingerprint { [Data(Description = "The fingerprint of the host key the server offered on the last connection")] get; }
+        int? LastExitCode { [Data(Description = "The exit code of the last command, null when it did not run or the server sent none")] get; }
+    }
+    public interface IAllowCertificateSettingsAndActions : IAllowHostSetting<IAllowCertificateSettingsAndActions>
+        , IAllowPortSetting<IAllowCertificateSettingsAndActions>
+        , IAllowNetworkTimeout<IAllowCertificateSettingsAndActions>
+        , IAllowToGPALObject<IGPALCertificate>
+    {
+        [Action(Description = "Connect over TLS and read the certificate the server offers: its dates, issuer, names and chain; the result is on LastResult")]
+        IAllowCertificateSettingsAndActions Check();
+        [Action(Description = "Connect over TLS and hand back the certificate the server offers: its dates, issuer, names and chain")]
+        IAllowCertificateSettingsAndActions Check(out CertificateResult certificate);
+    }
+    public interface IGPALCertificate : IAllowCertificateSettingsAndActions, IGPALRemote
+    {
+        CertificateResult LastResult { [Data(Description = "The certificate the last check read, null when it read none")] get; }
+    }
+    public interface IAllowPingSettingsAndActions : IAllowHostSetting<IAllowPingSettingsAndActions>
+        , IAllowNetworkTimeout<IAllowPingSettingsAndActions>
+        , IAllowToGPALObject<IGPALPing>
+    {
+        [Action(Description = "Ping the server once and wait for its reply; the result is on LastResult")]
+        IAllowPingSettingsAndActions Check();
+        [Action(Description = "Ping the server once and hand back whether it replied and how long it took")]
+        IAllowPingSettingsAndActions Check(out PingResult reply);
+    }
+    public interface IGPALPing : IAllowPingSettingsAndActions, IGPALHost
+    {
+        PingResult LastResult { [Data(Description = "The reply to the last ping, null when none was sent")] get; }
+    }
+    public interface IAllowPortSettingsAndActions : IAllowHostSetting<IAllowPortSettingsAndActions>
+        , IAllowPortSetting<IAllowPortSettingsAndActions>
+        , IAllowNetworkTimeout<IAllowPortSettingsAndActions>
+        , IAllowToGPALObject<IGPALPort>
+    {
+        [Action(Description = "Open a TCP connection to the port and close it; the result is on LastResult")]
+        IAllowPortSettingsAndActions Check();
+        [Action(Description = "Open a TCP connection to the port, close it, and hand back whether it opened and how long it took")]
+        IAllowPortSettingsAndActions Check(out PortResult port);
+    }
+    public interface IGPALPort : IAllowPortSettingsAndActions, IGPALRemote
+    {
+        PortResult LastResult { [Data(Description = "What the last check found, null when none ran")] get; }
+    }
+    #endregion <Network>
     #region Logger
     public interface IGPALLogger : IAllowLoggingSettings, IAllowToGPALObject<IGPALLogger>
     {

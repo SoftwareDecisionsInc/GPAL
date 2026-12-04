@@ -1,5 +1,20 @@
-﻿using System.Reflection;
-using System.Runtime.CompilerServices;
+﻿// =============================================================================
+// GPAL - Generally Positive Automation Library
+// Copyright © 2026 Software Decisions, Inc. All rights reserved.
+//
+// This file is part of GPAL.
+// Licensed under the Apache License, Version 2.0
+//
+// Primary development, architecture, and vision by Michael B. Vederman,
+// CEO of Software Decisions, Inc., Texas.
+//
+// Internal development maintained privately.
+// Public releases appear on GitHub: https://github.com/SoftwareDecisionsInc/GPAL.
+//
+// See LICENSE for full terms.
+// =============================================================================
+
+using System.Reflection;
 using System.Runtime.InteropServices;
 
 // General Information about an assembly is controlled through the following
@@ -33,5 +48,5 @@ using System.Runtime.InteropServices;
 // by using the '*' as shown below:
 // [assembly: AssemblyVersion("1.0.*")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.1.4.0")]
-[assembly: AssemblyInformationalVersion("1.1.4")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyInformationalVersion("1.2.0")]

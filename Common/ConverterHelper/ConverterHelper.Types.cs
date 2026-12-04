@@ -14,10 +14,6 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using DocumentFormat.OpenXml.Drawing.Diagrams;
-using DocumentFormat.OpenXml.Spreadsheet;
-using HtmlAgilityPack;
-using Microsoft.VisualBasic.FileIO;
 using System;
 using System.Collections;
 using System.Collections.Concurrent;
@@ -29,12 +25,6 @@ using System.Linq;
 using System.Net;
 using System.Numerics;
 using System.Reflection;
-using System.Text;
-using System.Text.RegularExpressions;
-using System.Web;
-using System.Windows.Forms;
-using System.Xml;
-using YamlDotNet.Core;
 using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive

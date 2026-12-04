@@ -20,15 +20,9 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
-using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Forms;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Interactions;
-using OpenQA.Selenium.Support.UI;
 using static GenerallyPositive.Enums;
 using static GenerallyPositive.SelectorSettings;
 using Condition = System.Windows.Automation.Condition;
@@ -77,8 +71,9 @@ namespace GenerallyPositive.Application
                 lastSelector = selector;
 
             // !!!!!!!!!!!!!!! MUST MATCH THE ENUM ORDER !!!!!!!!!!!!!!!!!!
-            // public enum SelectorPathType { NotSet = 0, Css = 1, Image = 2, Text = 4, Value = 8, Xpath = 16, Name = 32, AutomationID = 64, ClassName = 128 };
-            List<FindElementsByDelegate> functionList = new List<FindElementsByDelegate> { null /* NotSet=0 */, FindElementsByCSS, FindElementsByImage, FindElementsByText, FindElementsByValue, FindElementsByXPath, FindElementsByName, FindElementsByAutomationID, FindElementsByClassName, FindElementsByPlaceholder };
+            // public enum SelectorPathType { NotSet = 0, Css = 1, Image = 2, Text = 4, Value = 8, Xpath = 16, Name = 32, AutomationID = 64, ClassName = 128, PlaceHolder = 256, HRef = 512 };
+            // An application element has no href, so an HRef path is looked up by the element's text
+            List<FindElementsByDelegate> functionList = new List<FindElementsByDelegate> { null /* NotSet=0 */, FindElementsByCSS, FindElementsByImage, FindElementsByText, FindElementsByValue, FindElementsByXPath, FindElementsByName, FindElementsByAutomationID, FindElementsByClassName, FindElementsByPlaceholder, FindElementsByText /* HRef */ };
             // iterate selectors, finding elements
             foreach (SelectorSettings.SelectorPathEntry selectorPathEntry in selector.SelectorPaths)
             {
@@ -628,18 +623,6 @@ namespace GenerallyPositive.Application
 
             Image template = selectorPath.Image;
 
-            // The screen capture is the visible desktop, so a hidden one can only be matched while it is peeked at.
-            if (true == application.applicationSettings.HiddenDesktop && false == Desktops.IsShowing)
-            {
-                if (false == application.applicationSettings.HiddenDesktopImageReported)
-                {
-                    application.applicationSettings.HiddenDesktopImageReported = true;
-                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Image matching reads the screen, and [{application.applicationSettings.HiddenDesktopName}] is not on it, so [{selectorPath.SelectorPath}] was not looked for. Peek at the desktop to match there.", application, GPALObjectType.Application);
-                }
-
-                return null;
-            }
-
             foundImageBounds = ((ImageHelper)GPAL.ImageHelper).FindImage(selectorPath.SelectorPath, application); // first check whether the image is already on screen
 
             // Not on screen: start at the top of the scrolling view and page down until the image appears or the view
@@ -682,11 +665,10 @@ namespace GenerallyPositive.Application
                 elems = new ReadOnlyCollection<GPALAutomationElement>(retElement);
 
                 // Unless the workflow asked for hardware, return the control under the image match so the next action
-                // uses UIAutomation. Skip this on a hidden desktop; the match was made against the visible screen.
+                // uses UIAutomation, on a hidden desktop too.
                 Selector selector = application.CurrentUOW?.CurrentSelector;
 
-                if (false == application.applicationSettings.HiddenDesktop
-                    && false == application.applicationSettings.UseHardware
+                if (false == application.applicationSettings.UseHardware
                     && Enums.InteractionType.Hardware != selector?.InteractionType)
                 {
                     GPALAutomationElement under = ControlUnderImage(application, foundImageBounds, selector);
@@ -708,7 +690,10 @@ namespace GenerallyPositive.Application
         /// If nothing up to the top-level window qualifies, the element at the point is returned.<br/>
         /// Its window and process are not checked; it may be a UWP control, a dropped menu or a separate dialog.<br/>
         /// A click, hover or drag still goes to the matched point, stored in
-        /// <see cref="GPALAutomationElement.ImageMatch"/>.
+        /// <see cref="GPALAutomationElement.ImageMatch"/>.<br/>
+        /// On a hidden desktop the element at the point is found in the application's own tree, since the screen does
+        /// not show that desktop, and a click acts on the control, since the mouse cannot reach it. Only the
+        /// application's own window is captured there, so a dropped menu or a separate dialog cannot be matched.
         /// </summary>
         /// <param name="application">The application the match was made in</param>
         /// <param name="match">The image match, in screen coordinates</param>
@@ -724,7 +709,9 @@ namespace GenerallyPositive.Application
 
             try
             {
-                AutomationElement ae = AutomationElement.FromPoint(new System.Windows.Point(aimX, aimY));
+                AutomationElement ae = true == application.applicationSettings.HiddenDesktop
+                    ? DeepestAt(application.RootAutomationElement, new System.Windows.Point(aimX, aimY))
+                    : AutomationElement.FromPoint(new System.Windows.Point(aimX, aimY));
 
                 if (null != ae)
                 {
@@ -752,8 +739,34 @@ namespace GenerallyPositive.Application
             }
 
             GPAL.PublishSimpleEvent(GPALEventType.DEBUG, null != retVal
-                ? $"Image match for [{selector?.Name}] is control [{retVal.Ae.Current.ControlType.ProgrammaticName}][{retVal.Ae.Current.Name}], clicked at the matched point"
+                ? $"Image match for [{selector?.Name}] is control [{retVal.Ae.Current.ControlType.ProgrammaticName}][{retVal.Ae.Current.Name}], {(true == application.applicationSettings.HiddenDesktop ? "acted on through UIAutomation" : "clicked at the matched point")}"
                 : $"Image match for [{selector?.Name}] has no control of its own under it, so only the point is used", application, GPALObjectType.Application);
+
+            return retVal;
+        }
+        /// <summary>
+        /// The deepest element of the window's raw view whose bounds hold the point, found by walking down from the
+        /// window. Works on a hidden desktop, where asking UIAutomation for the element at a screen point looks at the
+        /// desktop on the screen instead.
+        /// </summary>
+        /// <param name="window">The window to search</param>
+        /// <param name="point">The point, in that desktop's screen coordinates</param>
+        /// <returns>The deepest element holding the point; the window itself when no child does</returns>
+        private static AutomationElement DeepestAt(AutomationElement window, System.Windows.Point point)
+        {
+            AutomationElement retVal = window;
+            AutomationElement child = TreeWalker.RawViewWalker.GetFirstChild(retVal);
+
+            while (null != child)
+            {
+                if (true == child.Current.BoundingRectangle.Contains(point))
+                {
+                    retVal = child;
+                    child = TreeWalker.RawViewWalker.GetFirstChild(retVal);
+                }
+                else
+                    child = TreeWalker.RawViewWalker.GetNextSibling(child);
+            }
 
             return retVal;
         }
@@ -1013,8 +1026,11 @@ namespace GenerallyPositive.Application
                 foreach (AutomationElement candidate in candidates)
                 {
                     // Expand a menu item to reach its children, but never the target item: expanding can fall through
-                    // to InvokePattern and click it.
-                    if (candidate.Current.ControlType == ControlType.MenuItem && next < lastToken)
+                    // to InvokePattern and click it. A Win32 menu on a hidden desktop is not expanded: it opens only
+                    // while the desktop is peeked at, and then nothing can close it. The path is read from the
+                    // window's own menu instead.
+                    if (candidate.Current.ControlType == ControlType.MenuItem && next < lastToken
+                        && false == (true == application.applicationSettings.HiddenDesktop && "Win32" == candidate.Current.FrameworkId))
                         ExpandMenuItem(application, candidate);
 
                     List<AutomationElement> reached = WalkFrom(application, candidate, tokens, next + 1, lastToken, false, failure);
@@ -1372,7 +1388,7 @@ namespace GenerallyPositive.Application
             return FindElementsBy(application, selectorPath, ConditionPropertyType.AutomationID, searchForElement, element);
         }
         /// <summary>
-        /// Finds elements whose Value property matches the selector path's text via <see cref="FindElementsBy"/>.
+        /// Finds elements whose Name or Value property matches the selector path's text via <see cref="FindElementsBy"/>.
         /// </summary>
         /// <param name="application">The Application to search within</param>
         /// <param name="selectorPath">The selector path entry containing the text to match</param>
@@ -1381,7 +1397,7 @@ namespace GenerallyPositive.Application
         /// <returns>The matching elements</returns>
         private static ReadOnlyCollection<GPALAutomationElement> FindElementsByText(Application application, SelectorPathEntry selectorPath, bool searchForElement = true, AutomationElement element = null)
         {
-            return FindElementsBy(application, selectorPath, ConditionPropertyType.Value, searchForElement, element);   // CAVEAT: a Text path searches the Value property, the same as a Value path
+            return FindElementsBy(application, selectorPath, ConditionPropertyType.Text, searchForElement, element);
         }
         /// <summary>
         /// Finds elements matching the selector path's Value property via <see cref="FindElementsBy"/>.
@@ -1436,7 +1452,23 @@ namespace GenerallyPositive.Application
             if (null != element)
                 elem = element.FindElements(selectorPath.SelectorPath, conditionPropertyType);
             else
+            {
                 elem = application.RootAutomationElement.FindElements(selectorPath.SelectorPath, conditionPropertyType);
+
+                // On a hidden desktop UIAutomation does not show an open menu under the application's window, so the
+                // menus open there are searched too.
+                if (true == application.applicationSettings.HiddenDesktop && 0 == (elem?.Count ?? 0))
+                    foreach (IntPtr menu in OpenMenus(application))
+                        try
+                        {
+                            if (0 == (elem?.Count ?? 0))
+                                elem = AutomationElement.FromHandle(menu).FindElements(selectorPath.SelectorPath, conditionPropertyType);
+                        }
+                        // a menu can close between being listed and being searched
+                        catch (ElementNotAvailableException)
+                        {
+                        }
+            }
 
             return elem;
         }

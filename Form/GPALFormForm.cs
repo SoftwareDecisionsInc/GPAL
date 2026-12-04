@@ -17,9 +17,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Windows.Forms.DataVisualization.Charting;
 using static GenerallyPositive.Enums;
@@ -69,7 +66,7 @@ namespace GenerallyPositive.GPALForm
         /// one with ApplicationIcon, and the GPAL robot head when it does not. WithIcon replaces either.
         /// </summary>
         /// <returns>The icon to show in the title bar and taskbar</returns>
-        private static Icon DefaultIcon()
+        internal static Icon DefaultIcon()
         {
             Icon result = null;
             string exe = System.Windows.Forms.Application.ExecutablePath;

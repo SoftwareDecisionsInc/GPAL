@@ -17,14 +17,8 @@
 //extern alias mUIA;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Windows.Automation;
-using GenerallyPositive.Browser;
 using GenerallyPositive.GPALForm;
 using static GenerallyPositive.Enums;
 // The HiddenDesktop property hides the static HiddenDesktop class, so the class is used through this alias. Browser
@@ -76,6 +70,9 @@ namespace GenerallyPositive.Application
             // click TopProcess falls back to cannot reach it
             if (true == ElementHelper.HardwareReaches(this))
                 ApplicationHelper.TopProcess(this.Process);
+
+            // a program still busy with the last action would drop or delay this one
+            ElementHelper.SettleInput(this);
 
             CurrentUOW.ActionCalled = true;
 

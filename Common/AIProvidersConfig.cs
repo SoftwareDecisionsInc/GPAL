@@ -41,8 +41,8 @@ namespace GenerallyPositive
     /// <summary>
     /// Loads and saves the AI provider definitions used by GPAL.AI.WithProvider.
     /// Stored as ./AIProvidersConfig.yaml. Built-in defaults for XAI, OpenAI, and Anthropic are always
-    /// available even without a config file; the file extends or overrides them.
-    /// Auto-loaded silently on startup if the file exists.
+    /// available even without a config file; a provider in the file replaces the built-in one of the same name, and
+    /// any other provider in the file is added. Loaded on startup if the file exists.
     /// </summary>
     public class AIProvidersConfig
     {
@@ -57,36 +57,53 @@ namespace GenerallyPositive
 
         /// <summary>
         /// Loads AI provider definitions from AIProvidersConfig.yaml (or a custom path).
-        /// If the file is missing, writes the built-in defaults to disk for the user to edit.
-        /// Falls back to built-in defaults if the file is invalid.
+        /// When the file is missing or invalid the providers already in use are kept. Only <see cref="Save"/> writes the file;
+        /// a named file that is missing publishes a WARNING.
         /// </summary>
         public static AIProvidersConfig Load(GPALFile file = null)
         {
+            AIProvidersConfig retVal = Current;
+
             if (file != null) ConfigFilePath = file.Filename;
-            if (!File.Exists(ConfigFilePath))
+            if (true == File.Exists(ConfigFilePath))
             {
-                Default().Save();
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{ConfigFilePath}] not found. Default written for editing.", null, GPALObjectType.None);
-                return Default();
-            }
-            try
-            {
-                var loaded = new AIProvidersConfig();
-                GPAL.Converter
-                    .WithInput((GPALFile)ConfigFilePath)
-                    .SaveTo(ref loaded);
-                if (loaded?.Providers != null && loaded.Providers.Count > 0)
+                try
                 {
-                    Current = loaded;
-                    GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{ConfigFilePath}] loaded ([{loaded.Providers.Count}] AI provider(s)).", null, GPALObjectType.None);
-                    return loaded;
+                    AIProvidersConfig given = new AIProvidersConfig();
+                    AIProvidersConfig loaded = given;
+                    GPAL.Converter
+                        .WithInput((GPALFile)ConfigFilePath)
+                        .SaveTo(ref loaded);
+
+                    // A file the converter cannot read leaves the object it was given in place.
+                    if (true == ReferenceEquals(given, loaded))
+                        GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{ConfigFilePath}] could not be read, so the providers already in use are kept");
+                    else if (loaded?.Providers != null && loaded.Providers.Any(p => null != p))
+                    {
+                        // An empty entry in the file is not a provider.
+                        loaded.Providers = loaded.Providers.Where(p => null != p).ToList();
+
+                        // A built-in provider the file does not name is kept.
+                        foreach (AIProviderDefinition builtIn in Default().Providers)
+                            if (false == loaded.Providers.Any(p => string.Equals(p.Name, builtIn.Name, StringComparison.OrdinalIgnoreCase)))
+                                loaded.Providers.Add(builtIn);
+
+                        Current = loaded;
+                        GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{ConfigFilePath}] loaded ([{loaded.Providers.Count}] AI provider(s)).");
+                        retVal = loaded;
+                    }
+                    else if (null != loaded)
+                        GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{ConfigFilePath}] lists no AI providers, so the providers already in use are kept");
+                }
+                catch (Exception ex)
+                {
+                    GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Failed to load [{ConfigFilePath}], so the providers already in use are kept", ex: ex);
                 }
             }
-            catch (Exception ex)
-            {
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Failed to load AIProvidersConfig", null, GPALObjectType.None, ex);
-            }
-            return Default();
+            else if (file != null)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"No AI providers file at [{ConfigFilePath}], so the providers already in use are kept");
+
+            return retVal;
         }
 
         /// <summary>
@@ -101,13 +118,13 @@ namespace GenerallyPositive
         }
 
         /// <summary>
-        /// Called during GPAL startup: silently loads AIProvidersConfig.yaml if it exists.
-        /// No warning if the file is absent -- built-in defaults are always available.
+        /// Called during GPAL startup: loads AIProvidersConfig.yaml if it exists.
+        /// No warning if the file is absent; the built-in providers are always available.
         /// </summary>
         internal static void TryAutoLoad()
         {
-            if (!File.Exists(ConfigFilePath)) return;
-            Current = Load();
+            if (true == File.Exists(ConfigFilePath))
+                Current = Load();
         }
 
         private static AIProvidersConfig Default() => new AIProvidersConfig

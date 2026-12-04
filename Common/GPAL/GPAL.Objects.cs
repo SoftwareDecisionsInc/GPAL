@@ -14,30 +14,9 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using DocumentFormat.OpenXml.Office.CustomUI;
 using GenerallyPositive.Application;
 using GenerallyPositive.Browser;
-using GenerallyPositive.GPALForm;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Remote;
 using System;
-using System.Collections;
-using System.Collections.Generic;
-using Microsoft.Data.SqlClient;
-using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.IO;
-using System.Linq;
-using System.Net.Http;
-using System.Runtime.CompilerServices;
-using System.Text;
-using System.Threading.Tasks;
-using System.Windows.Automation;
-using System.Windows.Forms;
-using static GenerallyPositive.Browser.Browser;
-using static GenerallyPositive.Enums;
-using static GenerallyPositive.GPALForm.GPALForm;
 
 namespace GenerallyPositive
 {
@@ -186,6 +165,28 @@ namespace GenerallyPositive
             }
         }
         /// <summary>
+        /// Talking to a server directly, not over HTTP: files over SFtp, Ftp and Ftps, a command over SSH, and the checks
+        /// a watcher runs, Certificate, Ping and Port.
+        /// </summary>
+        /// <example>
+        /// <code>
+        ///     GPAL.Network.Certificate
+        ///         .WithHost("www.example.com")
+        ///         .Check(out CertificateResult certificate);
+        ///
+        ///     GPAL.Network.SFtp
+        ///         .WithHost("files.example.com")
+        ///         .WithCredentials(credentials)
+        ///         .WithRemoteDirectory("/outbound")
+        ///         .Download((GPALFile)@"C:\work\inbound");
+        /// </code>
+        /// </example>
+        public static GPALNetwork Network
+        {
+            [Component(Description = "Files over SFTP, FTP and FTPS, commands over SSH, and certificate, ping and port checks", Submenu = "Services")]
+            get => new GPALNetwork();
+        }
+        /// <summary>
         /// Sends a message to a chat channel through its webhook: Slack, Teams, Discord, Google Chat, Telegram, ntfy or
         /// any that takes {"text": ...}. The webhook's address says which service it is.
         /// </summary>
@@ -202,6 +203,49 @@ namespace GenerallyPositive
             get
             {
                 return new GPALNotify();
+            }
+        }
+        /// <summary>
+        /// Runs a callback on a timetable while the program runs: every so often with WithEvery, or at the times a
+        /// cron names with WithCron. A schedule takes one or the other; for both, make two schedules.
+        /// </summary>
+        /// <example>
+        /// <code>
+        ///     static IGPALSchedule schedule = GPAL.Schedule
+        ///         .WithCron("*/15 9-16 * * 1-5")
+        ///         .WithRunAtStart(true)
+        ///         .WithCallback(CheckFilings)
+        ///         .ToGPALObject();
+        ///
+        ///     schedule.Start();
+        /// </code>
+        /// </example>
+        public static IAllowScheduleTiming Schedule
+        {
+            [Component(Description = "Run a callback every so often or at the times a cron names", Submenu = "System")]
+            get
+            {
+                return new GPALSchedule();
+            }
+        }
+        /// <summary>
+        /// What started this run of the program: RunAt.Logon or RunAt.WindowsStart when Windows started it through a
+        /// form's WithRunAt, and RunAt.Never when it was started any other way.
+        /// </summary>
+        /// <example>
+        /// <code>
+        ///     if (RunAt.WindowsStart == GPAL.StartedAt)
+        ///         GPAL.Notify
+        ///             .WithWebhook(alerts)
+        ///             .Send("FilingWatcher is running again after a restart");
+        /// </code>
+        /// </example>
+        public static Enums.RunAt StartedAt
+        {
+            [Data(Description = "What started this run: RunAt.Logon or RunAt.WindowsStart when Windows did through WithRunAt, RunAt.Never otherwise")]
+            get
+            {
+                return GPALStartup.StartedAt;
             }
         }
         /// <summary>

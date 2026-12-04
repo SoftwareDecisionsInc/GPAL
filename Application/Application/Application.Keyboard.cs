@@ -15,21 +15,9 @@
 // =============================================================================
 
 //extern alias mUIA;
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Windows.Automation;
-using GenerallyPositive.Browser;
-using GenerallyPositive.GPALForm;
 using static GenerallyPositive.Enums;
 // The HiddenDesktop property hides the static HiddenDesktop class, so the class is used through this alias. Browser
 // does the same.
-using Desktops = GenerallyPositive.Browser.HiddenDesktop;
 
 namespace GenerallyPositive.Application
 {
@@ -294,14 +282,24 @@ namespace GenerallyPositive.Application
         /// <returns>Fluent interface to write your workflow</returns>
         public IAllowSelectorActionOrAnySelector PressModifierKey(ModifierKeys modifierKeys)
         {
-            // the real keyboard reaches only the desktop on screen
+            // On a hidden desktop, which the real keyboard cannot reach, the keys are held for the keys and clicks
+            // sent there until they are released.
             if (false == ElementHelper.HardwareReaches(this))
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{Browser.Browser.GetModifierKeys(modifierKeys)}] cannot be pressed on a hidden desktop, since it is the real keyboard. Peek at the desktop to use it.", this, GPALObjectType.Application);
+            {
+                HeldKeys |= modifierKeys;
+
+                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Pressed [{Browser.Browser.GetModifierKeys(modifierKeys)}] for the keys and clicks sent to [{applicationSettings.HiddenDesktopName}].", this, GPALObjectType.Application);
+            }
             else
                 HardwareHelper.PressModifierKey(modifierKeys);
 
             return this;
         }
+
+        /// <summary>
+        /// The modifier keys PressModifierKey holds on a hidden desktop until ReleaseModifierKey.
+        /// </summary>
+        internal ModifierKeys HeldKeys { get; set; } = ModifierKeys.NONE;
 
         /// <summary>
         /// Release a previously pressed modifier key (Alt, Control, Shift) using hardware emulation.
@@ -310,8 +308,13 @@ namespace GenerallyPositive.Application
         /// <returns>Fluent interface to write your workflow</returns>
         public IAllowSelectorActionOrAnySelector ReleaseModifierKey(ModifierKeys modifierKeys)
         {
-            // nothing was pressed on a hidden desktop, so there is nothing to release
-            if (true == ElementHelper.HardwareReaches(this))
+            if (false == ElementHelper.HardwareReaches(this))
+            {
+                HeldKeys &= ~modifierKeys;
+
+                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Released [{Browser.Browser.GetModifierKeys(modifierKeys)}] on [{applicationSettings.HiddenDesktopName}].", this, GPALObjectType.Application);
+            }
+            else
                 HardwareHelper.ReleaseModifierKeys(modifierKeys);
 
             return this;
@@ -340,17 +343,10 @@ namespace GenerallyPositive.Application
         {
             if (true == InAction(true))
             {
-                // the real keyboard reaches only the desktop on screen
-                if (false == ElementHelper.HardwareReaches(this))
-                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Key [{VKCode}] cannot be sent on a hidden desktop, since it is the real keyboard. Peek at the desktop to send it.", this, GPALObjectType.Application);
-                else
-                {
-                    HardwareHelper.SendKey(VKCode);
+                ElementHelper.PressKey(this, VKCode, ModifierKeys.NONE);
 
-                    // SendKey only posts the keystroke. Wait for the application to process it so a chain of sends
-                    // arrives in order.
-                    ElementHelper.SettleInput(this);
-                }
+                // the real keyboard only queues the keystroke; wait while the application is busy or not responding
+                ElementHelper.SettleInput(this);
             }
 
             return this;
@@ -362,15 +358,9 @@ namespace GenerallyPositive.Application
         /// <returns>Fluent interface to write your workflow</returns>
         public IAllowSelectorActionOrAnySelector SendString(string textToSend)
         {
-            // the real keyboard reaches only the desktop on screen
-            if (false == ElementHelper.HardwareReaches(this))
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Text cannot be typed on a hidden desktop, since SendString is the real keyboard. Peek at the desktop to type, or use FillInFrom, which works there.", this, GPALObjectType.Application);
-            else
-            {
-                HardwareHelper.SendString(textToSend, GPAL.TypingDelay);
+            ElementHelper.TypeText(this, textToSend);
 
-                ElementHelper.SettleInput(this);
-            }
+            ElementHelper.SettleInput(this);
 
             return this;
         }

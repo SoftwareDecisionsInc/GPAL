@@ -16,23 +16,8 @@
 
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.Drawing;
-using System.Linq;
-using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
-using System.Threading;
-using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Forms;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Interactions;
-using OpenQA.Selenium.Support.UI;
 using static GenerallyPositive.Enums;
-using static GenerallyPositive.SelectorSettings;
-using Condition = System.Windows.Automation.Condition;
-using Desktops = GenerallyPositive.Browser.HiddenDesktop;
 
 namespace GenerallyPositive.Application
 {
@@ -83,10 +68,8 @@ namespace GenerallyPositive.Application
 
                                 if (true == MsaaHelper.Select(application, elem.Ae))
                                     GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Switched to [{elem.Ae.Current.Name}] through MSAA.", application, GPALObjectType.Application);
-                                else if (true == HardwareReaches(application))
-                                    HardwareClick(application, elem, ClickType.LeftClick, ModifierKeys.NONE, sel.OffsetX, sel.OffsetY);
                                 else
-                                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"The tab [{elem.Ae.Current.Name}] was not switched to. Neither SelectionPattern nor MSAA would select it and the mouse cannot reach it here.", application, GPALObjectType.Application);
+                                    HardwareClick(application, elem, ClickType.LeftClick, ModifierKeys.NONE, sel.OffsetX, sel.OffsetY);
                             }
                         }
                         else if (true == MsaaHelper.Select(application, elem.Ae))
@@ -95,16 +78,11 @@ namespace GenerallyPositive.Application
                             // refusal costs one read and falls through to the mouse.
                             GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Switched to [{elem.Ae.Current.Name}] through MSAA.", application, GPALObjectType.Application);
                         }
-                        else if (true == HardwareReaches(application))
+                        else
                         {
                             GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{elem.Ae.Current.Name}] publishes no selection through UIAutomation or MSAA, so the tab is switched to with the mouse.", application, GPALObjectType.Application);
 
                             HardwareClick(application, elem, ClickType.LeftClick, ModifierKeys.NONE, sel.OffsetX, sel.OffsetY);
-                        }
-                        else
-                        {
-                            // No selection pattern and no mouse: warn, since the workflow is still on its original tab.
-                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"The tab [{elem.Ae.Current.Name}] was not switched to. It publishes no selection through UIAutomation or MSAA, so switching it is the mouse, and the mouse cannot reach [{application.applicationSettings.HiddenDesktopName}] while it is hidden.", application, GPALObjectType.Application);
                         }
 
                         if (++rowCount >= HowManyToActOn(application))

@@ -17,10 +17,6 @@
 //extern alias mUIA;
 //extern alias mUIAtypes;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Automation;
 
 namespace GenerallyPositive.Application
@@ -179,6 +175,10 @@ namespace GenerallyPositive.Application
         /// The window that menu belongs to, which is what the command is sent to.
         /// </summary>
         internal IntPtr MenuWindow { get; set; } = IntPtr.Zero;
+        /// <summary>
+        /// Whether that menu item is greyed out, which a click does nothing on.
+        /// </summary>
+        internal bool MenuGreyed { get; set; } = false;
         internal GPALAutomationElement()
         {
 

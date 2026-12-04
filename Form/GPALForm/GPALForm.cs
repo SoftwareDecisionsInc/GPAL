@@ -14,18 +14,10 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using OpenQA.Selenium;
-using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
-using System.Windows.Forms.DataVisualization.Charting;
-using static GenerallyPositive.GPALForm.GPALForm;
 using static GenerallyPositive.Enums;
-using GenerallyPositive.GPALForm;
 
 namespace GenerallyPositive.GPALForm
 {

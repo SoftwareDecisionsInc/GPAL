@@ -65,6 +65,14 @@ namespace GenerallyPositive
         /// <summary>How long to wait between attempts, in milliseconds.</summary>
         private const int BETWEEN_ATTEMPTS = 100;
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool IsClipboardFormatAvailable(uint format);
+
+        // the clipboard formats an image is held in
+        private const uint CF_BITMAP = 2;
+        private const uint CF_DIB = 8;
+        private const uint CF_DIBV5 = 17;
+
         internal GPALClipboard()
         {
             ClipboardSettings = new ClipboardSettings(this);
@@ -454,7 +462,7 @@ namespace GenerallyPositive
 
             Attempt(() =>
             {
-                Image image = System.Windows.Forms.Clipboard.GetImage();
+                Image image = ClipboardImage();
 
                 if (null == image)
                     GPAL.PublishSimpleEvent(GPALEventType.WARNING, "The clipboard holds no image, so nothing was encoded", this, GPALObjectType.Other);
@@ -472,6 +480,21 @@ namespace GenerallyPositive
         }
 
         /// <summary>
+        /// The clipboard's image. GetImage gives null, not an exception, when another process has the clipboard open as
+        /// it reads, so null with an image format on the clipboard is thrown, which Attempt retries.
+        /// </summary>
+        /// <returns>The image; null when the clipboard holds none</returns>
+        private static Image ClipboardImage()
+        {
+            Image retVal = System.Windows.Forms.Clipboard.GetImage();
+
+            if (null == retVal && (true == IsClipboardFormatAvailable(CF_BITMAP) || true == IsClipboardFormatAvailable(CF_DIB) || true == IsClipboardFormatAvailable(CF_DIBV5)))
+                throw new System.Runtime.InteropServices.ExternalException("The clipboard holds an image that could not be read");
+
+            return retVal;
+        }
+
+        /// <summary>
         /// Writes the clipboard image to a file, in the format of its extension.
         /// </summary>
         /// <param name="file">The file to write</param>
@@ -482,7 +505,7 @@ namespace GenerallyPositive
 
             Attempt(() =>
             {
-                Image image = System.Windows.Forms.Clipboard.GetImage();
+                Image image = ClipboardImage();
 
                 if (null == image)
                     GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"The clipboard holds no image, so [{file?.Filename}] was not written", this, GPALObjectType.Other);
@@ -568,7 +591,7 @@ namespace GenerallyPositive
             }
 
             if (false == done)
-                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Unable to {what} after [{ATTEMPTS}] attempts. Another process is holding it.", null, GPALObjectType.Other, last);
+                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Unable to {what} after [{ATTEMPTS}] attempts. Another process may be holding it.", null, GPALObjectType.Other, last);
         }
     }
 }

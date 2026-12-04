@@ -43,7 +43,7 @@ namespace GenerallyPositive
             AIProvidersConfig.Load();
             _definition = AIProvidersConfig.Current.Find(providerType);
             if (_definition == null)
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"No provider definition found for [{providerType}]. Add it to AIProvidersConfig.yaml.", null, GPALObjectType.AIProvider);
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"No provider definition found for [{providerType}]. Add it to AIProvidersConfig.yaml; AIProvidersConfig.Current.Save() writes one to edit.", null, GPALObjectType.AIProvider);
         }
 
         public string Call(string prompt)

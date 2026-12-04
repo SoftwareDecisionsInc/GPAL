@@ -18,24 +18,16 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
 using System.IO.Pipes;
-using System.Linq;
 using System.Management;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
-using System.Security.Policy;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using DocumentFormat.OpenXml.Office2010.PowerPoint;
-using GenerallyPositive.Application;
-using Microsoft.Win32.SafeHandles;
 using OpenQA.Selenium;
-using OpenQA.Selenium.DevTools;
-using static GenerallyPositive.Browser.BrowserHelper;
 using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive.Browser
@@ -1137,6 +1129,17 @@ namespace GenerallyPositive.Browser
             UdpClient probeHandshake = null;
             bool holdingProbeGate = false;
 
+            // the real launch's pipe settings, put back once the user agent browser is gone
+            bool overPipe = browserSettings.DebugPipe;
+            int? portAsked = browserSettings.DebugPort;
+            string urlAsked = browserSettings.PuppeteerUrl;
+
+            // the engine asked for, put back once the user agent is read or reading failed
+            AutomationEngine engineAsked = browserSettings.AutomationEngine;
+
+            // set once the user agent browser is started, so only that browser is killed
+            bool probeStarted = false;
+
             try
             {
                 List<string> ourArgs = new List<string>(chromeArguments);
@@ -1145,8 +1148,13 @@ namespace GenerallyPositive.Browser
                 if (null == browserSettings.DebugPort)
                     browserSettings.DebugPort = BrowserHelper.FindFreePort();
 
+                // Chrome and Edge are read over a debug port, also when the real launch uses a pipe: the pipe needs
+                // the handles the real launch sets up
                 if (BrowserType.FireFox != browserSettings.BrowserType)
+                {
+                    ourArgs.Remove("--remote-debugging-pipe");
                     ourArgs.Add($"--remote-debugging-port={browserSettings.DebugPort.Value}");
+                }
                 else
                 {
                     // Firefox is queried through GPALRestAPI, so open the handshake socket before starting it to
@@ -1166,6 +1174,7 @@ namespace GenerallyPositive.Browser
                     Arguments = string.Join(" ", ourArgs),
                     UseShellExecute = false
                 });
+                probeStarted = true;
 
                 //                Thread.Sleep(3000);
 
@@ -1182,11 +1191,11 @@ namespace GenerallyPositive.Browser
                 }
                 else
                 {
-                    AutomationEngine aeSave = browserSettings.AutomationEngine;
                     browserSettings.AutomationEngine = AutomationEngine.PuppeteerPort;
+                    browserSettings.DebugPipe = false;
+                    browserSettings.PuppeteerUrl = $"http://localhost:{browserSettings.DebugPort}";
                     _ = browserSettings.PuppeteerCommunicator;
                     userAgent = browserSettings.PuppeteerClient.GetUserAgent().Execute();
-                    browserSettings.AutomationEngine = aeSave;
                 }
                 userAgent = userAgent.Replace("Headless", "");
 
@@ -1200,43 +1209,7 @@ namespace GenerallyPositive.Browser
                         browserSettings.PuppeteerCommunicator.CloseOutputWebSocketAsync().GetAwaiter();
                 }
 
-                // Left running, the user agent browser holds the profile lock and the real launch fails with "Failed to
-                // create a ProcessSingleton for your profile directory"
-
-                // kill the opened chrome and any children used to get the agent string
-                try
-                {
-                    var psi = new ProcessStartInfo
-                    {
-                        FileName = "taskkill",
-                        Arguments = $"/PID {browserSettings.Process.Id} /F /T",
-                        CreateNoWindow = true,
-                        UseShellExecute = false
-                    };
-                    Process.Start(psi).WaitForExit();
-                }
-                catch { }
-
-                Thread.Sleep(1_000);
-
-                if (null != browserSettings.Process && false == browserSettings.Process.HasExited)
-                {
-                    try
-                    {
-                        browserSettings.Process.Kill();
-                        browserSettings.Process.Close();
-                    }
-                    catch { }
-                }
-
-                Thread.Sleep(1_000);
-
-                // GPALRestAPI is not killed here: it shuts itself down when the extension's port closes, and killing
-                // it by name would take down every other browser's rest api too
                 browserSettings.PuppeteerClient = null;
-                browserSettings.PuppeteerCommunicator = null;
-                browserSettings.Process = null;
-
             }
             catch (GPALException)
             {
@@ -1249,11 +1222,62 @@ namespace GenerallyPositive.Browser
             }
             finally
             {
+                // Left running, the user agent browser holds the profile lock and the real launch fails with "Failed to
+                // create a ProcessSingleton for your profile directory", so it is killed also when reading failed. A
+                // failure before it started leaves nothing to kill. GPALRestAPI is not killed here: it shuts itself down
+                // when the extension's port closes, and killing it by name would take down every other browser's rest
+                // api too.
+                if (true == probeStarted)
+                {
+                    // kill the opened chrome and any children used to get the agent string
+                    try
+                    {
+                        var psi = new ProcessStartInfo
+                        {
+                            FileName = "taskkill",
+                            Arguments = $"/PID {browserSettings.Process.Id} /F /T",
+                            CreateNoWindow = true,
+                            UseShellExecute = false
+                        };
+                        Process.Start(psi).WaitForExit();
+                    }
+                    catch { }
+
+                    Thread.Sleep(1_000);
+
+                    if (false == browserSettings.Process.HasExited)
+                    {
+                        try
+                        {
+                            browserSettings.Process.Kill();
+                            browserSettings.Process.Close();
+                        }
+                        catch { }
+                    }
+
+                    Thread.Sleep(1_000);
+
+                    browserSettings.Process = null;
+                }
+
                 probeHandshake?.Close();
 
                 // The user agent browser is closed; close the socket and release the mutex for the real launch.
                 if (true == holdingProbeGate)
                     ottoHandshakeGate.ReleaseMutex();
+
+                // the real launch gets the engine asked for and its own connection, also when reading failed; the
+                // connection to the user agent browser would hang it
+                browserSettings.AutomationEngine = engineAsked;
+                browserSettings.PuppeteerCommunicator = null;
+
+                // the real launch is over a pipe, so put back the pipe settings
+                if (true == overPipe)
+                {
+                    browserSettings.DebugPipe = true;
+                    browserSettings.DebugPort = portAsked;
+                    browserSettings.PuppeteerUrl = urlAsked;
+                }
             }
 
             return false == string.IsNullOrEmpty(userAgent) ? userAgent : GetUserAgentString(browserSettings.BrowserType);

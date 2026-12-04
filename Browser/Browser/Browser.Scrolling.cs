@@ -17,27 +17,9 @@
 #define DONOTUSECDP // which solution to use for printDomElement
 
 using System;
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.Drawing;
-using System.IO;
-using System.Linq;
-using System.Text.RegularExpressions;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Xml;
-using DocumentFormat.OpenXml.Bibliography;
-using GenerallyPositive.GPALForm;
-using Newtonsoft.Json;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Interactions;
 using static GenerallyPositive.Enums;
-using static GenerallyPositive.SelectorSettings;
-using HWND = System.IntPtr;
 
 // Desktops aliases the static HiddenDesktop class, which the HiddenDesktop property hides in this file.
-using Desktops = GenerallyPositive.Browser.HiddenDesktop;
 
 namespace GenerallyPositive.Browser
 {
@@ -188,12 +170,10 @@ namespace GenerallyPositive.Browser
         /// <remarks>
         /// Scrolls every selector in the unit of work, then ends it.
         /// </remarks>
+        [Obsolete("Use ScrollHorizontal. ScrollElementHorizontal is removed in 2.0.")]
         public IAllowBrowserActionOrAnySelector ScrollElementHorizontal([Pixels] int scrollAmountInPixels)
         {
-            if (true == InAction(WaitTime.Never < CurrentUOW.WaitForInMs))
-                ElementHelper.ScrollElement(this, scrollAmountInPixels, ScrollTypes.Horizontal);
-
-            return this;
+            return ScrollHorizontal(scrollAmountInPixels);
         }
         /// <summary>
         /// Scroll the element vertically by number of pixels.<br/>
@@ -204,10 +184,104 @@ namespace GenerallyPositive.Browser
         /// <remarks>
         /// Scrolls every selector in the unit of work, then ends it.
         /// </remarks>
+        [Obsolete("Use ScrollVertical. ScrollElementVertical is removed in 2.0.")]
         public IAllowBrowserActionOrAnySelector ScrollElementVertical([Pixels] int scrollAmountInPixels)
         {
+            return ScrollVertical(scrollAmountInPixels);
+        }
+        /// <summary>
+        /// Scrolls the selected element horizontally by a number of pixels. Negative scrolls left.
+        /// </summary>
+        /// <param name="pixels">How far to scroll; positive right, negative left</param>
+        /// <returns>Fluent interface to write your element handling workflow</returns>
+        /// <remarks>
+        /// Scrolls every selector in the unit of work, then ends it.
+        /// </remarks>
+        public IAllowBrowserActionOrAnySelector ScrollHorizontal([Pixels] int pixels)
+        {
             if (true == InAction(WaitTime.Never < CurrentUOW.WaitForInMs))
-                ElementHelper.ScrollElement(this, scrollAmountInPixels, ScrollTypes.Vertical);
+                ElementHelper.ScrollElement(this, pixels, ScrollTypes.Horizontal, false);
+
+            return this;
+        }
+        /// <summary>
+        /// Scrolls the selected element vertically by a number of pixels. Negative scrolls up.
+        /// </summary>
+        /// <param name="pixels">How far to scroll; positive down, negative up</param>
+        /// <returns>Fluent interface to write your element handling workflow</returns>
+        /// <remarks>
+        /// Scrolls every selector in the unit of work, then ends it.
+        /// </remarks>
+        public IAllowBrowserActionOrAnySelector ScrollVertical([Pixels] int pixels)
+        {
+            if (true == InAction(WaitTime.Never < CurrentUOW.WaitForInMs))
+                ElementHelper.ScrollElement(this, pixels, ScrollTypes.Vertical, false);
+
+            return this;
+        }
+        /// <summary>
+        /// Scrolls the selected element horizontally to a position, in pixels from its left edge. The vertical position
+        /// stays where it is.
+        /// </summary>
+        /// <param name="pixels">Where to scroll to; 0 is the left edge</param>
+        /// <returns>Fluent interface to write your element handling workflow</returns>
+        /// <remarks>
+        /// Scrolls every selector in the unit of work, then ends it.
+        /// </remarks>
+        public IAllowBrowserActionOrAnySelector ScrollHorizontalTo([Pixels] int pixels)
+        {
+            if (true == InAction(WaitTime.Never < CurrentUOW.WaitForInMs))
+                ElementHelper.ScrollElement(this, pixels, ScrollTypes.Horizontal, true);
+
+            return this;
+        }
+        /// <summary>
+        /// Scrolls the selected element vertically to a position, in pixels from its top. The horizontal position stays
+        /// where it is.
+        /// </summary>
+        /// <param name="pixels">Where to scroll to; 0 is the top</param>
+        /// <returns>Fluent interface to write your element handling workflow</returns>
+        /// <remarks>
+        /// Scrolls every selector in the unit of work, then ends it.
+        /// </remarks>
+        public IAllowBrowserActionOrAnySelector ScrollVerticalTo([Pixels] int pixels)
+        {
+            if (true == InAction(WaitTime.Never < CurrentUOW.WaitForInMs))
+                ElementHelper.ScrollElement(this, pixels, ScrollTypes.Vertical, true);
+
+            return this;
+        }
+        /// <summary>
+        /// Scrolls the browser window horizontally to a position, in pixels from the page's left edge. The vertical
+        /// position stays where it is.
+        /// </summary>
+        /// <param name="pixels">Where to scroll to; 0 is the left edge</param>
+        /// <returns>Fluent interface to write your workflow</returns>
+        public IAllowBrowserActionOrAnySelector ScrollWindowHorizontalTo([Pixels] int pixels)
+        {
+            InAction(false, false);
+
+            if (true == UseOttoMagic)
+                MagicHelper.ScrollWindowTo(false, pixels);
+            else
+                BrowserHelper.ExecuteJavaScript(this, $"window.scrollTo({{left: {pixels}, behavior: 'instant'}})");
+
+            return this;
+        }
+        /// <summary>
+        /// Scrolls the browser window vertically to a position, in pixels from the page's top. The horizontal position
+        /// stays where it is.
+        /// </summary>
+        /// <param name="pixels">Where to scroll to; 0 is the top</param>
+        /// <returns>Fluent interface to write your workflow</returns>
+        public IAllowBrowserActionOrAnySelector ScrollWindowVerticalTo([Pixels] int pixels)
+        {
+            InAction(false, false);
+
+            if (true == UseOttoMagic)
+                MagicHelper.ScrollWindowTo(true, pixels);
+            else
+                BrowserHelper.ExecuteJavaScript(this, $"window.scrollTo({{top: {pixels}, behavior: 'instant'}})");
 
             return this;
         }

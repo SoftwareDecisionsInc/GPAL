@@ -15,11 +15,7 @@
 // =============================================================================
 
 using System;
-using System.Collections.Generic;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using GenerallyPositive;
 
 namespace GenerallyPositive
 {
@@ -41,7 +37,6 @@ namespace GenerallyPositive
     /// <code>
     /// GPAL.Mail
     ///     .WithSMTPServerName("smtp.example.com")
-    ///     .WithSMTPPortNum(465)
     ///     .WithUserName("user@example.com")
     ///     .WithPassword("password")
     ///     .WithFromEmailAddress("user@example.com")
@@ -54,7 +49,8 @@ namespace GenerallyPositive
     public class GPALMail : IGPALMail
     {
         private GPALMailSettings gPALMailSettings;
-        private static string MailSettingsFilePath { get; set; } = "./GPALMail.yaml";
+        // Each mail object keeps its own settings file, so naming a file on one never changes another's.
+        private string MailSettingsFilePath { get; set; } = "./GPALMail.yaml";
         /// <summary>
         /// Backing settings object that holds the server connection details, envelope addresses,
         /// subject/body content, attachments, and any received emails for this mail instance.
@@ -71,8 +67,9 @@ namespace GenerallyPositive
             }
         }
         /// <summary>
-        /// Initializes a new instance of the <see cref="GPALMail"/> class with empty settings,
-        /// including initialized (empty) lists for to/cc/bcc addresses, attachments, and received emails.
+        /// Initializes a new instance of the <see cref="GPALMail"/> class with the default ports (SMTP 465, IMAP 993,
+        /// POP 110) and empty lists for to/cc/bcc addresses, attachments, and received emails, then loads
+        /// ./GPALMail.yaml when that file exists.
         /// </summary>
         internal GPALMail()
         {
@@ -135,7 +132,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="portNum">The IMAP port number. Defaults to 993 (IMAP over SSL/TLS).</param>
         /// <returns>Fluent interface to continue configuring email server settings.</returns>
-        public IAllowEmailServerSettingsAndName WithIMAPPortNum(int portNum = 993)
+        public IAllowEmailServerSettingsAndName WithIMAPPortNum(int portNum = GPALMailSettings.DefaultIMAPPort)
         {
             GPALMailSettings.IMAPPortNum = portNum;
             return this;
@@ -145,7 +142,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="portNum">The POP port number. Defaults to 110 (plain POP3).</param>
         /// <returns>Fluent interface to continue configuring email server settings.</returns>
-        public IAllowEmailServerSettingsAndName WithPOPPortNum(int portNum = 110)
+        public IAllowEmailServerSettingsAndName WithPOPPortNum(int portNum = GPALMailSettings.DefaultPOPPort)
         {
             GPALMailSettings.POPPortNum = portNum;
             return this;
@@ -155,7 +152,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="portNum">The SMTP port number. Defaults to 465 (SMTP over SSL/TLS).</param>
         /// <returns>Fluent interface to continue configuring email server settings.</returns>
-        public IAllowEmailServerSettingsAndName WithSMTPPortNum(int portNum = 465)
+        public IAllowEmailServerSettingsAndName WithSMTPPortNum(int portNum = GPALMailSettings.DefaultSMTPPort)
         {
             GPALMailSettings.SMTPPortNum = portNum;
             return this;
@@ -539,7 +536,6 @@ namespace GenerallyPositive
         /// <code>
         /// GPAL.Mail
         ///     .WithSMTPServerName("smtp.example.com")
-        ///     .WithSMTPPortNum(465)
         ///     .WithFromEmailAddress("user@example.com")
         ///     .WithToEmailAddress("recipient@example.com")
         ///     .WithSubject("Hello")
@@ -557,74 +553,74 @@ namespace GenerallyPositive
             {
                 // Report a missing from address instead of MimeKit's null argument exception for "address".
                 Failed(Enums.MailFailure.Configuration, $"No from address to send with", GPALMailSettings.SMTPServerName, GPALMailSettings.SMTPPortNum, null);
-
-                return this;
             }
-
-            var message = new MimeMessage();
-            message.From.Add(GPALMailSettings.FromEmailAddress);
-
-            if (null != GPALMailSettings.ToEmailAddresses && 0 < GPALMailSettings.ToEmailAddresses.Count)
-                foreach (var to in GPALMailSettings.ToEmailAddresses)
-                    message.To.Add(to);
-
-            if (null != GPALMailSettings.CcEmailAddresses && 0 < GPALMailSettings.CcEmailAddresses.Count)
-                foreach (var cc in GPALMailSettings.CcEmailAddresses)
-                    message.Cc.Add(cc);
-
-            if (null != GPALMailSettings.BccEmailAddresses && 0 < GPALMailSettings.BccEmailAddresses.Count)
-                foreach (var bcc in GPALMailSettings.BccEmailAddresses)
-                    message.Bcc.Add(bcc);
-
-            message.Subject = GPALMailSettings.Subject;
-            var bodyBuilder = new BodyBuilder();
-            if (null != GPALMailSettings.BodyHTML)
-                bodyBuilder.HtmlBody = GPALMailSettings.BodyHTML;
             else
-                bodyBuilder.TextBody = GPALMailSettings.BodyText;
-            if (null != GPALMailSettings.Attachments && 0 < GPALMailSettings.Attachments.Count)
             {
-                foreach (var attachment in GPALMailSettings.Attachments)
+                var message = new MimeMessage();
+                message.From.Add(GPALMailSettings.FromEmailAddress);
+
+                if (null != GPALMailSettings.ToEmailAddresses && 0 < GPALMailSettings.ToEmailAddresses.Count)
+                    foreach (var to in GPALMailSettings.ToEmailAddresses)
+                        message.To.Add(to);
+
+                if (null != GPALMailSettings.CcEmailAddresses && 0 < GPALMailSettings.CcEmailAddresses.Count)
+                    foreach (var cc in GPALMailSettings.CcEmailAddresses)
+                        message.Cc.Add(cc);
+
+                if (null != GPALMailSettings.BccEmailAddresses && 0 < GPALMailSettings.BccEmailAddresses.Count)
+                    foreach (var bcc in GPALMailSettings.BccEmailAddresses)
+                        message.Bcc.Add(bcc);
+
+                message.Subject = GPALMailSettings.Subject;
+                var bodyBuilder = new BodyBuilder();
+                if (null != GPALMailSettings.BodyHTML)
+                    bodyBuilder.HtmlBody = GPALMailSettings.BodyHTML;
+                else
+                    bodyBuilder.TextBody = GPALMailSettings.BodyText;
+                if (null != GPALMailSettings.Attachments && 0 < GPALMailSettings.Attachments.Count)
                 {
-                    bodyBuilder.Attachments.Add(attachment);
+                    foreach (var attachment in GPALMailSettings.Attachments)
+                    {
+                        bodyBuilder.Attachments.Add(attachment);
+                    }
                 }
-            }
-            message.Body = bodyBuilder.ToMessageBody();
+                message.Body = bodyBuilder.ToMessageBody();
 
-            using (var client = new SmtpClient())
-            {
-                // Apply the certificate setting before connecting.
-                if (true == GPALMailSettings.AcceptAnyCertificate)
+                using (var client = new SmtpClient())
                 {
-                    GPAL.PublishSimpleEvent(Enums.GPALEventType.CAUTION,
-                        $"Connecting to [{GPALMailSettings.SMTPServerName}] without checking its certificate, because the workflow asked for that",
-                        this, Enums.GPALObjectType.None);
+                    // Apply the certificate setting before connecting.
+                    if (true == GPALMailSettings.AcceptAnyCertificate)
+                    {
+                        GPAL.PublishSimpleEvent(Enums.GPALEventType.CAUTION,
+                            $"Connecting to [{GPALMailSettings.SMTPServerName}] without checking its certificate, because the workflow asked for that",
+                            this, Enums.GPALObjectType.None);
 
-                    client.ServerCertificateValidationCallback = (s, c, h, e) => true;
+                        client.ServerCertificateValidationCallback = (s, c, h, e) => true;
+                    }
+
+                    // Auto lets the port decide, as POP does: STARTTLS on 587, implicit TLS on 465.
+                    bool loggedIn = Reached(
+                        () => client.Connect(GPALMailSettings.SMTPServerName, GPALMailSettings.SMTPPortNum, MailKit.Security.SecureSocketOptions.Auto),
+                        () => client.Authenticate(ResolvedUserName, ResolvedPassword),
+                        GPALMailSettings.SMTPServerName, GPALMailSettings.SMTPPortNum);
+
+                    if (true == loggedIn)
+                        try
+                        {
+                            client.Send(message);
+                            client.Disconnect(true);
+
+                            Sent = DateTime.Now;
+                        }
+                        catch (Exception ex)
+                        {
+                            // Connected and logged in, but the message was rejected, e.g. a recipient or a mailbox over
+                            // quota.
+                            Failed(Enums.MailFailure.Transfer,
+                                $"[{GPALMailSettings.SMTPServerName}] accepted the login and then would not take the message",
+                                GPALMailSettings.SMTPServerName, GPALMailSettings.SMTPPortNum, ex);
+                        }
                 }
-
-                // Auto lets the port decide, as POP does: STARTTLS on 587, implicit TLS on 465.
-                bool loggedIn = Reached(
-                    () => client.Connect(GPALMailSettings.SMTPServerName, GPALMailSettings.SMTPPortNum, MailKit.Security.SecureSocketOptions.Auto),
-                    () => client.Authenticate(ResolvedUserName, ResolvedPassword),
-                    GPALMailSettings.SMTPServerName, GPALMailSettings.SMTPPortNum);
-
-                if (true == loggedIn)
-                    try
-                    {
-                        client.Send(message);
-                        client.Disconnect(true);
-
-                        Sent = DateTime.Now;
-                    }
-                    catch (Exception ex)
-                    {
-                        // Connected and logged in, but the message was rejected, e.g. a recipient or a mailbox over
-                        // quota.
-                        Failed(Enums.MailFailure.Transfer,
-                            $"[{GPALMailSettings.SMTPServerName}] accepted the login and then would not take the message",
-                            GPALMailSettings.SMTPServerName, GPALMailSettings.SMTPPortNum, ex);
-                    }
             }
 
             return this;
@@ -682,11 +678,11 @@ namespace GenerallyPositive
         /// Caps how many messages one <see cref="Receive()"/> fetches, taking the newest first. Every message
         /// by default, which on a mailbox of any size is a great deal of downloading.
         /// </summary>
-        /// <param name="maxMessages">The most messages to fetch.</param>
+        /// <param name="maxMessages">The most messages to fetch. 0 means every message; below 0 means 1.</param>
         /// <returns>Fluent interface to continue configuring the email envelope and actions.</returns>
         public IAllowEmailEnvelopeAndActions WithMaxMessages(int maxMessages)
         {
-            GPALMailSettings.MaxMessages = maxMessages;
+            GPALMailSettings.MaxMessages = 0 == maxMessages ? int.MaxValue : Math.Max(maxMessages, 1);
             return this;
         }
 
@@ -871,20 +867,24 @@ namespace GenerallyPositive
         }
         /// <summary>
         /// Loads this instance's <see cref="GPALMailSettings"/> from the given <see cref="GPALFile"/> via
-        /// <see cref="GPAL.Converter"/>, replacing the current server connection and envelope settings.
+        /// <see cref="GPAL.Converter"/>, replacing the current server connection and envelope settings. A port the
+        /// file leaves at 0 keeps its default. When the file does not exist the settings stay as they are, and a named file
+        /// that is missing publishes a WARNING.
         /// </summary>
         /// <param name="mailSettingsFile">The file to load mail settings from.</param>
         /// <returns>Fluent interface to continue configuring the email envelope and actions.</returns>
         public IAllowEmailEnvelopeAndActions LoadSettings(GPALFile mailSettingsFile = null)
         {
-            if (mailSettingsFile != null) 
+            if (mailSettingsFile != null)
                 MailSettingsFilePath = mailSettingsFile.Filename;
 
             if (true == System.IO.File.Exists(MailSettingsFilePath))
+            {
+                // A port of 0 in the file takes its default as it is read.
                 GPAL.Converter.WithInput((GPALFile)MailSettingsFilePath).SaveTo(ref gPALMailSettings);
-            else
-                // Nothing to load, so write a settings file with the fields to fill in.
-                SaveSettings();
+            }
+            else if (mailSettingsFile != null)
+                GPAL.PublishSimpleEvent(Enums.GPALEventType.WARNING, $"No mail settings file at [{MailSettingsFilePath}], so none were loaded", this, Enums.GPALObjectType.Other);
 
             return this;
         }

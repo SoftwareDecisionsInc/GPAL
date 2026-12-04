@@ -17,14 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using OpenQA.Selenium;
-using GenerallyPositive.Browser;
-using static GenerallyPositive.GPALForm.GPALForm;
 using static GenerallyPositive.Enums;
-using static GenerallyPositive.GPAL;
 using System.Windows.Forms.DataVisualization.Charting;
 using System.Windows.Forms;
 using System.Data;
@@ -383,6 +376,10 @@ namespace GenerallyPositive.GPALForm
         IAllowFormSettingsAndActions WithTitle(string title);
         [Settings(Description = "The icon shown in the form's title bar and on the taskbar, an .ico or a picture to make one from. Without it the form shows the program's own icon, or the GPAL robot head")]
         IAllowFormSettingsAndActions WithIcon(GPALFile iconFile);
+        [Settings(Description = "Minimizing the form puts it in the tray: its taskbar button goes, the tray icon shows, and a double-click on the icon brings the form back")]
+        IAllowFormSettingsAndActions WithMinimizeToTray(IGPALTray tray);
+        [Settings(Description = "Has Windows start the program by itself: RunAt.Logon opens it in the tray when you log on, RunAt.WindowsStart runs it unseen when the computer starts, and RunAt.Never removes that")]
+        IAllowFormSettingsAndActions WithRunAt(RunAt runAt);
     }
     public interface IAllowControlSettingsAndChartSettings
         : IAllowControlSettings
@@ -434,5 +431,46 @@ namespace GenerallyPositive.GPALForm
     #region <Atoms>
     // Control-specific settings return that control's settings interface to stay chainable.
     #endregion
+    #region <Tray Interfaces>
+    public interface IGPALTray : IAllowTraySettingsAndActions
+    { }
+    public interface IAllowTraySettings : IAllowToGPALObject<IGPALTray>
+    {
+        [Settings(Description = "The icon shown in the tray, an .ico or a picture to make one from. Without it the tray shows the program's own icon, or the GPAL robot head")]
+        IAllowTraySettingsAndActions WithIcon(GPALFile iconFile);
+        [Settings(Description = "The tooltip shown when the mouse rests on the icon; it can change while the icon shows. Cut to 127 characters on .NET 10 and 63 on .NET Framework")]
+        IAllowTraySettingsAndActions WithText(string tooltip);
+        [Settings(Description = "Adds a GPAL.BarItem to the icon's right-click menu; its WithCallback handler runs when it is clicked")]
+        IAllowTraySettingsAndActions WithItem(GPALBarItem item);
+        [Settings(Description = "Adds a separator line to the icon's right-click menu")]
+        IAllowTraySettingsAndActions WithSeparator();
+        [Callback(Description = "A handler for the icon, run on a double-click unless ForEvent names Click or BalloonClick")]
+        IAllowTrayForEvent WithCallback(EventHandler handler);
+        [Settings(Description = "The title over every balloon's message")]
+        IAllowTraySettingsAndActions WithBalloonTitle(string title);
+        [Settings(Description = "The symbol on every balloon: Info, Warning, Error or None. Info without it")]
+        IAllowTraySettingsAndActions WithBalloonIcon(ToolTipIcon toolTipIcon);
+    }
+    public interface IAllowTrayForEvent : IAllowTraySettingsAndActions
+    {
+        [Callback(Description = "Moves the handler added last to Click, DoubleClick or BalloonClick")]
+        IAllowTraySettingsAndActions ForEvent(ControlEventType eventType);
+    }
+    public interface IAllowTrayActions
+    {
+        [Action(Description = "Puts the icon in the tray and returns")]
+        IAllowTraySettingsAndActions Show();
+        [Action(Description = "Puts the icon in the tray and waits until Hide takes it away, for a program with no form")]
+        IAllowTraySettingsAndActions ShowDialog();
+        [Action(Description = "Shows a balloon from the icon, which Windows 10 and 11 show as a notification")]
+        IAllowTraySettingsAndActions ShowBalloon(string message);
+        [Action(Description = "Takes the icon out of the tray, and ends ShowDialog when it is waiting")]
+        IAllowTraySettingsAndActions Hide();
+    }
+    public interface IAllowTraySettingsAndActions
+        : IAllowTraySettings
+        , IAllowTrayActions
+    { }
+    #endregion <Tray Interfaces>
 }
 

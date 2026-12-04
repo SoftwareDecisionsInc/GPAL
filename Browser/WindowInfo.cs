@@ -14,30 +14,6 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Drawing;
-using System.IO;
-using System.IO.Pipes;
-using System.Linq;
-using System.Management;
-using System.Net;
-using System.Net.Sockets;
-using System.Runtime.InteropServices;
-using System.Security.Policy;
-using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
-using DocumentFormat.OpenXml.Office2010.PowerPoint;
-using GenerallyPositive.Application;
-using Microsoft.Win32.SafeHandles;
-using OpenQA.Selenium;
-using OpenQA.Selenium.DevTools;
-using static GenerallyPositive.Browser.BrowserHelper;
-using static GenerallyPositive.Enums;
-
 namespace GenerallyPositive.Browser
 {
     public class WindowInfo

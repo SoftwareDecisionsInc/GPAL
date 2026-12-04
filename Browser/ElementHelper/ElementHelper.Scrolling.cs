@@ -14,37 +14,12 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.Drawing;
-using System.IO;
-using System.Linq;
-using System.Net;
-using System.Net.WebSockets;
-using System.Reflection;
-using System.Runtime.InteropServices;
-using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading;
-using System.Threading.Tasks;
-using System.Windows.Controls.Primitives;
-using System.Windows.Forms;
-using System.Windows.Threading;
 //using DocumentFormat.OpenXml.Bibliography;
 //using DocumentFormat.OpenXml.Drawing;
-using Microsoft.Win32;
 using OpenQA.Selenium;
-using OpenQA.Selenium.Interactions;
-using OpenQA.Selenium.Support.UI;
-using Org.BouncyCastle.Security;
-using static GenerallyPositive.Browser.Puppeteer;
 using static GenerallyPositive.Enums;
-using static GenerallyPositive.SelectorSettings;
-using Keys = OpenQA.Selenium.Keys;
-using MatchType = GenerallyPositive.Enums.MatchType;
 
 namespace GenerallyPositive.Browser
 {
@@ -115,13 +90,14 @@ namespace GenerallyPositive.Browser
         }
 
         /// <summary>
-        /// Scrolls each element matched by the current unit of work's selectors horizontally or vertically by
-        /// the given pixel amount.
+        /// Scrolls each element matched by the current unit of work's selectors horizontally or vertically, by the
+        /// given pixels or to that position.
         /// </summary>
         /// <param name="browser">Browser to act in</param>
-        /// <param name="amount">Pixels to scroll (negative scrolls left/up)</param>
+        /// <param name="amount">Pixels to scroll by (negative scrolls left/up), or the position to scroll to</param>
         /// <param name="scrollTypes">Whether to scroll Horizontal or Vertical</param>
-        public static void ScrollElement(Browser browser, int amount, ScrollTypes scrollTypes)
+        /// <param name="to">True to scroll to the position in pixels, false to scroll by the pixels</param>
+        public static void ScrollElement(Browser browser, int amount, ScrollTypes scrollTypes, bool to)
         {
             List<GPALElement> matchedElements;
             bool matchedAll = false;
@@ -148,10 +124,19 @@ namespace GenerallyPositive.Browser
                             // bottom scrolls out of sight.
                             ScrollIntoView(browser, elem, null, true);
 
-                            if (true == browser.UseOttoMagic)
+                            // To sets only the asked axis, so the other stays where it is
+                            string axis = ScrollTypes.Vertical == scrollTypes ? "top" : "left";
+
+                            if (true == browser.UseOttoMagic && true == to)
+                                browser.MagicHelper.ScrollElementTo(elem.Css, ScrollTypes.Vertical == scrollTypes, amount);
+                            else if (true == browser.UseOttoMagic)
                                 browser.MagicHelper.ScrollElement(elem.Css, hAmount, vAmount);
+                            else if (true == browser.UsePuppeteer && true == to)
+                                BrowserHelper.ExecuteJavaScript(browser, $"document.querySelectorAll({Newtonsoft.Json.JsonConvert.SerializeObject(elem.Css)}).forEach(el => el.scrollTo({{ {axis}: {amount}, behavior: 'instant' }}))");
                             else if (true == browser.UsePuppeteer)
                                 browser.PuppeteerClient.ScrollElement(elem.Css).WithHPixels(hAmount).WithVPixels(vAmount).Execute();
+                            else if (true == browser.UseSelenium && true == to)
+                                BrowserHelper.ExecuteJavaScript(browser, $"arguments[0].scrollTo({{ {axis}: {amount}, behavior: 'instant' }})", elem.WebElement);
                             else if (true == browser.UseSelenium)
                                 BrowserHelper.ExecuteJavaScript(browser, $"arguments[0].scrollBy({{ left: {hAmount}, top: {vAmount}, behavior: 'instant' }})", elem.WebElement);
 

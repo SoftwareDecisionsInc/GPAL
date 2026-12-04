@@ -17,22 +17,9 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.Drawing;
 using System.Linq;
-using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
-using System.Threading;
-using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Forms;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Interactions;
-using OpenQA.Selenium.Support.UI;
 using static GenerallyPositive.Enums;
-using static GenerallyPositive.SelectorSettings;
-using Condition = System.Windows.Automation.Condition;
-using Desktops = GenerallyPositive.Browser.HiddenDesktop;
 
 namespace GenerallyPositive.Application
 {
@@ -248,6 +235,9 @@ namespace GenerallyPositive.Application
                 {
                     if (ScrollTypes.Percent == incrementsPercent)
                         ScrollToPercent(application, ae, (ScrollPattern)scrollPattern, (int)amount, horzVert);
+                    // A direction the control reports it cannot scroll gets a warning, the same as ScrollToPercent gives
+                    else if (false == (ScrollTypes.Vertical == horzVert ? ((ScrollPattern)scrollPattern).Current.VerticallyScrollable : ((ScrollPattern)scrollPattern).Current.HorizontallyScrollable))
+                        GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{ae.Current.ControlType.LocalizedControlType}] is not scrollable {(ScrollTypes.Vertical == horzVert ? "vertically" : "horizontally")}.", application, GPALObjectType.Application);
                     else
                     {
                         ScrollAmount hAmount = ScrollTypes.Horizontal == horzVert ? (ScrollAmount)amount : ScrollAmount.NoAmount;
@@ -267,7 +257,7 @@ namespace GenerallyPositive.Application
                         }
                         catch (Exception ex)
                         {
-                            GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Unable to Scroll on control [{ae.Current.ControlType.LocalizedControlType}].", application, GPALObjectType.Application, ex); ;
+                            GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Unable to Scroll on control [{ae.Current.ControlType.LocalizedControlType}].", application, GPALObjectType.Application, ex);
                         }
                     }
                 }

@@ -19,9 +19,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
-using System.Threading.Tasks;
-using DocumentFormat.OpenXml.Office2019.Drawing.Diagram11;
-using GenerallyPositive.Browser;
 using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive
@@ -214,13 +211,13 @@ namespace GenerallyPositive
             [ApiEndpoint.ScrollWindowByVertical] = (new[] { "vPixels" }, new string[] { "hPixels" }, null),
             [ApiEndpoint.ScrollElement] = (
                 Mandatory: new string[] { },
-                Optional: new string[] { "css", "xpath", "elementId", "gpalElements", "hPixels", "vPixels" },
+                Optional: new string[] { "css", "xpath", "elementId", "gpalElements", "hPixels", "vPixels", "scrollTo" },
                 CustomValidation: null
             ),
             [ApiEndpoint.ScrollIntoView] = (new string[] { }, new string[] { "css", "xpath", "elementId", "gpalElements" }, dict => true == dict.ContainsKey("css") || true == dict.ContainsKey("xpath") || true == dict.ContainsKey("elementId") || true == dict.ContainsKey("gpalElements")),
             [ApiEndpoint.ScrollWindow] = (
                 Mandatory: new string[] { },
-                Optional: new[] { "hPixels", "vPixels" },
+                Optional: new[] { "hPixels", "vPixels", "scrollTo" },
                 CustomValidation: null
             ),
             [ApiEndpoint.SelectClick] = ( new string[] { }, new[] { "css", "xpath", "elementId", "gpalElements", "selectIndex", "selectValue" }, dict => true == dict.ContainsKey("css") || true == dict.ContainsKey("xpath") || true == dict.ContainsKey("elementId") || true == dict.ContainsKey("gpalElements") || true == dict.ContainsKey("selectIndex") || true == dict.ContainsKey("selectValue")),

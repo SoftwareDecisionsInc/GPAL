@@ -14,30 +14,8 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using DocumentFormat.OpenXml.Office.CustomUI;
-using GenerallyPositive.Application;
-using GenerallyPositive.Browser;
-using GenerallyPositive.GPALForm;
 using OpenQA.Selenium;
-using OpenQA.Selenium.Remote;
-using System;
-using System.Collections;
-using System.Collections.Generic;
-using Microsoft.Data.SqlClient;
-using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.IO;
-using System.Linq;
-using System.Net.Http;
-using System.Runtime.CompilerServices;
-using System.Text;
-using System.Threading.Tasks;
-using System.Windows.Automation;
 using System.Windows.Forms;
-using static GenerallyPositive.Browser.Browser;
-using static GenerallyPositive.Enums;
-using static GenerallyPositive.GPALForm.GPALForm;
 
 namespace GenerallyPositive
 {

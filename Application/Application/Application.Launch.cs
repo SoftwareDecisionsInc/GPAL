@@ -16,16 +16,12 @@
 
 //extern alias mUIA;
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Windows.Automation;
 using GenerallyPositive.Browser;
-using GenerallyPositive.GPALForm;
 using static GenerallyPositive.Enums;
 // The HiddenDesktop property hides the static HiddenDesktop class, so the class is used through this alias. Browser
 // does the same.
@@ -81,7 +77,7 @@ namespace GenerallyPositive.Application
                 {
                     hiddenDesktopReported = true;
 
-                    GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{applicationPath}] runs on [{applicationSettings.HiddenDesktopName}], where UIAutomation drives it and hardware input cannot reach it. Peek at the desktop to watch it or to use it by hand.", this, GPALObjectType.Application);
+                    GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{applicationPath}] runs on [{applicationSettings.HiddenDesktopName}], where UIAutomation and window messages drive it, since the real mouse and keyboard cannot reach it. Peek at the desktop to watch it or to use it by hand.", this, GPALObjectType.Application);
                 }
             }
 

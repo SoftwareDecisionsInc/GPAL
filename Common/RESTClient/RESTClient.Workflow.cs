@@ -16,12 +16,8 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Net.Http;
 using System.Threading.Tasks;
-using DocumentFormat.OpenXml.Office2019.Drawing.Diagram11;
-using GenerallyPositive.Browser;
 using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive

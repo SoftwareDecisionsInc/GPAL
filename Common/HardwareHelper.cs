@@ -15,14 +15,10 @@
 // =============================================================================
 
 using System;
-using System.Collections.Generic;
 using System.Drawing;
-using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
-using System.Windows.Input;
 using static GenerallyPositive.Enums;
 using ModifierKeys = GenerallyPositive.Enums.ModifierKeys;
 
@@ -49,11 +45,12 @@ namespace GenerallyPositive
         /// <param name="ceilingMs">Upper bound (inclusive) for the randomized delay, as set via GPAL.WithTypingDelay.</param>
         internal static int GetTypingDelay(int ceilingMs)
         {
-            if (0 >= ceilingMs)
-                return 0;
+            int retVal = 0;
 
-            int floorMs = Math.Min(25, ceilingMs);
-            return _random.Next(floorMs, ceilingMs + 1);
+            if (0 < ceilingMs)
+                retVal = _random.Next(Math.Min(25, ceilingMs), ceilingMs + 1);
+
+            return retVal;
         }
 
         /// <summary>

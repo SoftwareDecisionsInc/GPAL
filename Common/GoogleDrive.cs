@@ -14,7 +14,6 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using GenerallyPositive.Browser;
 using System;
 using System.Collections.Generic;
 using System.IO;

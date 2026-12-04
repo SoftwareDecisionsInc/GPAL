@@ -18,26 +18,11 @@
 
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.Drawing;
-using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Xml;
-using DocumentFormat.OpenXml.Bibliography;
-using GenerallyPositive.GPALForm;
-using Newtonsoft.Json;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Interactions;
 using static GenerallyPositive.Enums;
-using static GenerallyPositive.SelectorSettings;
-using HWND = System.IntPtr;
 
 // Desktops aliases the static HiddenDesktop class, which the HiddenDesktop property hides in this file.
-using Desktops = GenerallyPositive.Browser.HiddenDesktop;
 
 namespace GenerallyPositive.Browser
 {

@@ -81,7 +81,7 @@ namespace GenerallyPositive
         public List<DigestRuleSet> UserRuleSets { get; set; } = new List<DigestRuleSet>();
 
         private const string GpalBanner =
-            "##### GPAL (managed by GPAL, refreshed from defaults on every run) #####";
+            "##### GPAL (managed by GPAL; every run uses the rules the running GPAL ships) #####";
         private const string UserBanner =
             "##### NEW (yours, GPAL never touches this section) #####";
 
@@ -89,11 +89,10 @@ namespace GenerallyPositive
             "# ==================================================================" + Environment.NewLine +
             "# GPAL LLM Digest Rules" + Environment.NewLine +
             "#" + Environment.NewLine +
-            "# RuleSets     : GPAL owns these. They are regenerated from the built-in" + Environment.NewLine +
-            "#                defaults whenever the GPAL version changes, so any edits" + Environment.NewLine +
-            "#                made directly here are lost on the next version. Within a" + Environment.NewLine +
-            "#                version this file is left as-is (it is the source of truth)." + Environment.NewLine +
-            "# UserRuleSets : Yours. GPAL never changes anything in this section." + Environment.NewLine +
+            "# RuleSets     : GPAL owns these. Every run uses the built-in defaults of" + Environment.NewLine +
+            "#                the running GPAL, so edits made here are not used." + Environment.NewLine +
+            "# UserRuleSets : Yours. GPAL keeps every rule set here; an empty entry is" + Environment.NewLine +
+            "#                dropped and an empty list is written as []." + Environment.NewLine +
             "#                To take ownership of a GPAL rule set, move the whole entry" + Environment.NewLine +
             "#                out of RuleSets and into UserRuleSets. GPAL will not re-add" + Environment.NewLine +
             "#                a rule set whose name it finds there, so your copy wins." + Environment.NewLine +
@@ -101,81 +100,111 @@ namespace GenerallyPositive
 
         /// <summary>
         /// Loads the digest rules config, refreshing the GPAL-managed section from <see cref="Default"/> while
-        /// preserving the user section verbatim. Falls back to
-        /// <see cref="Default"/> if the file cannot be read. If <paramref name="file"/> is provided it becomes the
-        /// new default path for this session.
+        /// keeping the user section, less any empty entry. Falls back to
+        /// <see cref="Default"/> if the file is missing or cannot be read; only <see cref="Save"/> writes the file. If
+        /// <paramref name="file"/> is provided it becomes the new default path for this session, and a named file
+        /// that is missing publishes a WARNING.
         /// </summary>
         public static DigestRulesConfig Load(GPALFile file = null)
         {
+            DigestRulesConfig retVal = Default();
+
             if (file != null) ConfigFilePath = file.Filename;
 
-            // No file yet: write a fresh, fully-populated versioned config and return it.
-            if (false == File.Exists(ConfigFilePath))
+            if (true == File.Exists(ConfigFilePath))
             {
-                var fresh = Default();
-                TryWrite(fresh);
-                return fresh;
+                DigestRulesConfig loaded = ReadFile(ConfigFilePath);
+
+                if (null == loaded)
+                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{ConfigFilePath}] could not be read, so the built-in rules are used");
+                else
+                    retVal = loaded;
             }
+            else if (file != null)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"No LLM digest rules file at [{ConfigFilePath}], so the built-in rules are used");
 
-            DigestRulesConfig loaded;
-            try
-            {
-                loaded = new DigestRulesConfig();
-                GPAL.Converter
-                    .WithInput((GPALFile)ConfigFilePath)
-                    .SaveTo(ref loaded);
-            }
-            catch (Exception ex)
-            {
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Failed to load LLM digest rules from file. Using defaults.", null, GPALObjectType.None, ex);
-                return Default();
-            }
-
-            if (null == loaded)
-                return Default();
-
-            loaded.RuleSets = loaded.RuleSets ?? new List<DigestRuleSet>();
-            loaded.UserRuleSets = loaded.UserRuleSets ?? new List<DigestRuleSet>();
-
-            // The GPAL section is taken from the built-in defaults for this run, so a workflow always runs
-            // the rules this build ships. A rule set the user has adopted into UserRuleSets is never
-            // re-added, so their copy is the one used for that name.
-            var userNames = new HashSet<string>(
-                loaded.UserRuleSets.Select(r => r?.Name).Where(n => false == string.IsNullOrWhiteSpace(n)),
-                StringComparer.OrdinalIgnoreCase);
-
-            loaded.RuleSets = Default().RuleSets.Where(r => false == userNames.Contains(r.Name)).ToList();
-
-            // Write the file only when the GPAL version changes. The user section is written back unchanged.
-            if (false == string.Equals(loaded.Version, CurrentSchemaVersion, StringComparison.Ordinal))
-            {
-                loaded.Version = CurrentSchemaVersion;
-                TryWrite(loaded);
-            }
-
-            return loaded;
+            return retVal;
         }
 
         /// <summary>
-        /// Writes a fresh config (GPAL defaults, empty user section) to the file as a starter for editing.
+        /// Writes the config file: the GPAL defaults, and the user section from the file when it already has one.
+        /// A file that cannot be read is left as it is, so its user section is never lost.
         /// If <paramref name="file"/> is provided it becomes the new default path for this session.
         /// </summary>
         public static void Save(GPALFile file = null)
         {
             if (file != null) ConfigFilePath = file.Filename;
-            WriteConfigFile(Default(), ConfigFilePath);
+
+            DigestRulesConfig toWrite = Default();
+
+            if (true == File.Exists(ConfigFilePath))
+                toWrite = ReadFile(ConfigFilePath);
+
+            if (null == toWrite)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{ConfigFilePath}] could not be read, so it was not saved over");
+            else
+            {
+                toWrite.Version = CurrentSchemaVersion;
+
+                // A locked or read-only file is the workflow's to deal with, so it is published, not thrown.
+                try
+                {
+                    WriteConfigFile(toWrite, ConfigFilePath);
+                }
+                catch (Exception ex)
+                {
+                    GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"[{ConfigFilePath}] could not be written", ex: ex);
+                }
+            }
         }
 
-        private static void TryWrite(DigestRulesConfig cfg)
+        // Reads the file and takes the GPAL section from the built-in defaults, keeping the user section. Null when the
+        // file cannot be read.
+        private static DigestRulesConfig ReadFile(string path)
         {
+            DigestRulesConfig retVal = null;
+
             try
             {
-                WriteConfigFile(cfg, ConfigFilePath);
+                DigestRulesConfig given = new DigestRulesConfig();
+                DigestRulesConfig loaded = given;
+                GPAL.Converter
+                    .WithInput((GPALFile)path)
+                    .SaveTo(ref loaded);
+
+                // A file the converter cannot read leaves the object it was given in place; the converter has published
+                // why. An empty file converts to nothing, which means the defaults.
+                if (false == ReferenceEquals(given, loaded))
+                    retVal = loaded ?? new DigestRulesConfig();
             }
             catch (Exception ex)
             {
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Could not write LLM digest rules file", null, GPALObjectType.None, ex);
+                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Failed to load LLM digest rules from [{path}]", ex: ex);
             }
+
+            if (null != retVal)
+            {
+                // An empty entry or list in the user section is not set: the entry is dropped and the list is empty.
+                retVal.UserRuleSets = (retVal.UserRuleSets ?? new List<DigestRuleSet>()).Where(r => null != r).ToList();
+                foreach (DigestRuleSet userSet in retVal.UserRuleSets)
+                {
+                    userSet.DomainPatterns = userSet.DomainPatterns ?? new List<string>();
+                    userSet.JunkSelectors = userSet.JunkSelectors ?? new List<string>();
+                    userSet.MainContentCandidates = userSet.MainContentCandidates ?? new List<string>();
+                    userSet.EnabledPasses = userSet.EnabledPasses ?? new List<string>();
+                }
+
+                // The GPAL section is taken from the built-in defaults for this run, so a workflow always runs
+                // the rules this build ships. A rule set the user has adopted into UserRuleSets is never
+                // re-added, so their copy is the one used for that name.
+                var userNames = new HashSet<string>(
+                    retVal.UserRuleSets.Select(r => r?.Name).Where(n => false == string.IsNullOrWhiteSpace(n)),
+                    StringComparer.OrdinalIgnoreCase);
+
+                retVal.RuleSets = Default().RuleSets.Where(r => false == userNames.Contains(r.Name)).ToList();
+            }
+
+            return retVal;
         }
 
         /// <summary>
@@ -190,7 +219,7 @@ namespace GenerallyPositive
             GPAL.Converter.WithInput(cfg).SaveTo((GPALFile)tmp);
 
             string yaml = File.ReadAllText(tmp);
-            try { File.Delete(tmp); } catch { /* best effort */ }
+            File.Delete(tmp);
 
             // Attach the section banners just above their YAML keys (banners are YAML comments, ignored on read).
             yaml = Regex.Replace(yaml, @"(?m)^RuleSets:", GpalBanner + Environment.NewLine + "RuleSets:");
@@ -229,21 +258,23 @@ namespace GenerallyPositive
                     null != r.DomainPatterns &&
                     r.DomainPatterns.Any(p => 0 <= url.IndexOf(p, StringComparison.OrdinalIgnoreCase)));
 
-            if (null == selected || selected == generic)
-                return generic;
+            DigestRuleSet retVal = generic;
 
-            return new DigestRuleSet
-            {
-                Name = selected.Name,
-                DomainPatterns = selected.DomainPatterns,
-                // Strip the site's junk nodes plus generic's (script, style, noscript, iframe, cookie banners).
-                JunkSelectors = generic.JunkSelectors.Concat(selected.JunkSelectors).Distinct().ToList(),
+            if (null != selected && selected != generic)
+                retVal = new DigestRuleSet
+                {
+                    Name = selected.Name,
+                    DomainPatterns = selected.DomainPatterns,
+                    // Strip the site's junk nodes plus generic's (script, style, noscript, iframe, cookie banners).
+                    JunkSelectors = generic.JunkSelectors.Concat(selected.JunkSelectors).Distinct().ToList(),
 
-                // the site's own candidates are tried first and generic's are the fallback behind them
-                MainContentCandidates = selected.MainContentCandidates.Concat(generic.MainContentCandidates).Distinct().ToList(),
-                SitemapBaseUrl = false == string.IsNullOrWhiteSpace(selected.SitemapBaseUrl) ? selected.SitemapBaseUrl : generic.SitemapBaseUrl,
-                EnabledPasses = 0 < selected.EnabledPasses.Count ? selected.EnabledPasses : generic.EnabledPasses
-            };
+                    // the site's own candidates are tried first and generic's are the fallback behind them
+                    MainContentCandidates = selected.MainContentCandidates.Concat(generic.MainContentCandidates).Distinct().ToList(),
+                    SitemapBaseUrl = false == string.IsNullOrWhiteSpace(selected.SitemapBaseUrl) ? selected.SitemapBaseUrl : generic.SitemapBaseUrl,
+                    EnabledPasses = 0 < selected.EnabledPasses.Count ? selected.EnabledPasses : generic.EnabledPasses
+                };
+
+            return retVal;
         }
 
         /// <summary>

@@ -427,12 +427,29 @@ namespace GenerallyPositive
             {
                 try
                 {
-                    // pass the browser through so a headless run matches against a visible-tab capture instead of the
-                    // physical screen (which has no window on it to find). the coordinates that come back are then
-                    // viewport relative rather than screen absolute - see GPALElement.CoordinateSpace.
-                    CaptureScreen(ApplicationOrBrowser);
+                    Application.Application application = ApplicationOrBrowser as Application.Application;
 
-                    retVal = GPAL.ImageMatcher.FindImage(ScreenShot, imagePath, GPAL.MatchingPercentage);
+                    // An application on a hidden desktop is not on the screen, so its window draws itself into the
+                    // capture, and the match is moved by the window's corner to where it is on that desktop.
+                    if (true == application?.applicationSettings.HiddenDesktop)
+                    {
+                        System.Windows.Rect window = application.RootAutomationElement.Current.BoundingRectangle;
+
+                        ScreenShot = CaptureWindow(new IntPtr(application.RootAutomationElement.Current.NativeWindowHandle), (int)window.Width, (int)window.Height);
+                        retVal = GPAL.ImageMatcher.FindImage(ScreenShot, imagePath, GPAL.MatchingPercentage);
+
+                        if (false == retVal.IsEmpty)
+                            retVal.Offset((int)window.X, (int)window.Y);
+                    }
+                    else
+                    {
+                        // pass the browser through so a headless run matches against a visible-tab capture instead of
+                        // the physical screen (which has no window on it to find). the coordinates that come back are
+                        // then viewport relative rather than screen absolute - see GPALElement.CoordinateSpace.
+                        CaptureScreen(ApplicationOrBrowser);
+
+                        retVal = GPAL.ImageMatcher.FindImage(ScreenShot, imagePath, GPAL.MatchingPercentage);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -445,6 +462,26 @@ namespace GenerallyPositive
 
         // whether the missing matcher has been reported yet
         private static bool matcherMissingSaid;
+
+        // Asks the window to draw itself into a bitmap, which works wherever the window is, a hidden desktop included.
+        // PW_RENDERFULLCONTENT (2) is the flag that does; without it a window on a hidden desktop draws nothing.
+        private static Bitmap CaptureWindow(IntPtr window, int width, int height)
+        {
+            Bitmap retVal = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+
+            using (Graphics gfx = Graphics.FromImage(retVal))
+            {
+                IntPtr hdc = gfx.GetHdc();
+
+                PrintWindow(window, hdc, 2);
+                gfx.ReleaseHdc(hdc);
+            }
+
+            return retVal;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
         #endregion Helpers
 
         /// <summary>

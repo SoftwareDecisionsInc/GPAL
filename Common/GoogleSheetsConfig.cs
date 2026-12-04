@@ -14,19 +14,6 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Reflection;
-using System.Linq;
-using System.Net.Http;
-using System.Text;
-using System.Text.Json;
-using DocumentFormat.OpenXml.Wordprocessing;
-using GenerallyPositive;
-using GenerallyPositive.Browser;
-using static GenerallyPositive.Enums;
-
 namespace GenerallyPositive
 {
     public class GoogleSheetsConfig

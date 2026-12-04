@@ -16,15 +16,9 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Windows.Automation;
-using OpenQA.Selenium;
 using static GenerallyPositive.Enums;
-using GenerallyPositive.Browser;
-using GenerallyPositive.Application;
 using static GenerallyPositive.Browser.Browser;
 
 

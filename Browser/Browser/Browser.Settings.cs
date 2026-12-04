@@ -17,24 +17,9 @@
 #define DONOTUSECDP // which solution to use for printDomElement
 
 using System;
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Linq;
-using System.Text.RegularExpressions;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Xml;
-using DocumentFormat.OpenXml.Bibliography;
-using GenerallyPositive.GPALForm;
-using Newtonsoft.Json;
-using OpenQA.Selenium;
-using OpenQA.Selenium.Interactions;
 using static GenerallyPositive.Enums;
-using static GenerallyPositive.SelectorSettings;
-using HWND = System.IntPtr;
 
 // Desktops aliases the static HiddenDesktop class, which the HiddenDesktop property hides in this file.
 using Desktops = GenerallyPositive.Browser.HiddenDesktop;
@@ -73,13 +58,15 @@ namespace GenerallyPositive.Browser
             return this;
         }
         /// <summary>
-        /// Sets the maximum time to wait for a download to complete.
+        /// Sets how many seconds a download may take to start before GPAL gives up; once started it may go six times as
+        /// long without progress. 0, or no value, means the GPAL setting, 10 seconds unless changed; below 0 means 1.
         /// </summary>
         /// <param name="seconds">Timeout in seconds</param>
         /// <returns>Fluent interface to specify more Browser settings or GoTo</returns>
         public IAllowBrowserSettingsOrGoTo WithDownloadTimeoutInSec([Seconds] int seconds)
         {
-            BrowserSettings.DownloadTimeoutInSec = seconds;
+            // 0 is not set, so the GPAL setting applies; below 0 is set to the minimum, 1 second.
+            BrowserSettings.DownloadTimeoutInSec = 0 == seconds ? GPAL.GPALSettings.DownloadTimeoutInSec : Math.Max(seconds, 1);
             return this;
         }
         /// <summary>

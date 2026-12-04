@@ -9,6 +9,58 @@ Changes that would break a working program wait for 2.0. Everything below still 
 - Close(bool) is removed; call Close()
 - BrowserHelper.KillAllRunningProcesses(bool, IBrowser) is removed; call KillAllRunningProcesses(IBrowser)
 - WithServiceAccountKey(GoogleServiceAccountKey) is removed and GoogleServiceAccountKey is internal; pass the key file
+- ScrollElementVertical and ScrollElementHorizontal are removed; call ScrollVertical and ScrollHorizontal
+
+## 1.2.0
+
+### GPAL
+
+#### Added
+
+- GPAL.Network.SFtp, Ftp and Ftps download, upload, list and delete files on a server
+- GPAL.Network.SSH runs a command on a server and hands back its output and exit code
+- GPAL.Network.Certificate reads a server's TLS certificate: when it expires, who issued it, the names it covers and whether its chain is trusted
+- GPAL.Network.Ping pings a server and times the reply
+- GPAL.Network.Port says whether a TCP port on a server is open and how long it took to connect
+- ScrollVerticalTo and ScrollHorizontalTo scroll an element to a position; ScrollWindowVerticalTo and ScrollWindowHorizontalTo scroll the window to one
+- GPAL.Tray puts an icon in the system tray with a tooltip, a right-click menu and balloons
+- WithMinimizeToTray sends a form to the tray when it is minimized; a double-click on the icon brings it back
+- GPAL.Schedule runs a callback every so often with WithEvery, or at the times a cron names with WithCron
+- WithRunAt has Windows start a form program at logon, into the tray, or when the computer starts, unseen; GPAL.StartedAt says which started it
+
+#### Changed
+
+- Application actions wait while the program is busy or not responding, up to 30 seconds
+- ScrollElementVertical and ScrollElementHorizontal are now ScrollVertical and ScrollHorizontal; the old names still work
+
+#### Fixed
+
+- On OttoMagic, scrolling an element moves it by the pixels asked, as on Selenium and Puppeteer (OttoMagic 1.0.0.4)
+- Mail uses the default ports when none are set, and writes GPALMail.yaml only on SaveSettings
+- Each GPAL.Mail keeps its own settings file, so a file named on one does not change another
+- GPAL.yaml, credentialsConfig.json, AIProvidersConfig.yaml and LLMDigestRules.yaml are written only when saved; a missing file means the defaults
+- In GPAL.yaml, a match percentage of 0 and a placeholder, profile folder or archive list with no value mean the defaults
+- CredentialsConfig.Save and DigestRulesConfig.Save keep what the file already holds, and leave a file they cannot read as it is
+- An AIProvidersConfig.yaml keeps the built-in providers it does not name
+- WithImageMatchingPercentage with no value uses the default, 67, and a browser's WithDownloadTimeoutInSec with no value uses GPAL's download timeout
+- GPAL.LoadSettings with a file keeps the loggers, handlers and output control set in code
+- A setting outside its range is set to the nearest value in range: match percentage 1 to 100, mail ports 1 to 65535, WithMaxMessages at least 1 (0 is every message), download timeout at least 1 second, typing delay and YAML alias limit at least 0
+- GPAL.yaml does not hold the form control events are published to, and one already in a GPAL.yaml is ignored
+- On applications, selector paths by text, name, value, automation id and class name find elements; text matches an element's name or its value
+- An HRef selector path on an application looks the element up by its text
+- On applications, ScrollVerticalSmall, ScrollVerticalLarge and their horizontal twins warn when the control cannot scroll that way, as the percent scrolls do
+- On an application on a hidden desktop, an image selector is matched against the application's own window and clicked through the control under it
+- FillInFrom replaces the whole text of a Notepad++ editor, where it kept only the first character
+- Minimize, Maximize and Restore work on an application on a hidden desktop
+- On a hidden desktop, a Win32 menu path is clicked through the window's own menu, including paths that name items Item N
+- On a hidden desktop, clicking a Win32 toolbar button leaves the front window on the user's desktop in place
+- On a hidden desktop, SendString, SendKey, PressModifierKey, hardware clicks, right clicks, Hover and MoveTo work on an application; a key with Ctrl or Alt, or a function key, runs the Win32 menu command it is the shortcut for
+- On a hidden desktop, Focus moves the keyboard focus; a menu bar item opens its menu, and an item on an open menu is clicked or hovered
+- Reading an image from the clipboard waits while another program has the clipboard open
+- A greyed out menu item clicked through the window's menu is not run, and a warning says so
+- With WithAutoUpdateWebDriver, each Selenium browser launched after another has closed updates its driver again
+- With WithUserAgentFromBrowser, a headless PuppeteerPipe or PuppeteerPipeHW browser reads its user agent from the browser
+- With WithUserAgentFromBrowser, a failed user agent lookup leaves the engine as asked and closes the browser it started
 
 ## 1.1.4
 

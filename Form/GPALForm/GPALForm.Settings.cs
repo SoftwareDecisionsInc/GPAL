@@ -14,18 +14,10 @@
 // See LICENSE for full terms.
 // =============================================================================
 
-using OpenQA.Selenium;
 using System;
-using System.Collections.Generic;
 using System.Drawing;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
-using System.Windows.Forms.DataVisualization.Charting;
-using static GenerallyPositive.GPALForm.GPALForm;
 using static GenerallyPositive.Enums;
-using GenerallyPositive.GPALForm;
 
 namespace GenerallyPositive.GPALForm
 {
@@ -214,6 +206,112 @@ namespace GenerallyPositive.GPALForm
             else
                 using (Bitmap picture = new Bitmap(path))
                     FormSettings.myForm.Icon = Icon.FromHandle(picture.GetHicon());
+
+            return this;
+        }
+        /// <summary>
+        /// Minimizing the form puts it in the tray: its taskbar button goes, the tray icon shows, and a double-click on
+        /// the icon brings the form back. The form stays minimized rather than hidden, since a form shown with
+        /// ShowDialog returns from it when hidden.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// static IGPALTray tray = GPAL.Tray
+        ///     .WithText("FilingWatcher")
+        ///     .ToGPALObject();
+        ///
+        /// GPAL.Form
+        ///     .WithTitle("FilingWatcher")
+        ///     .WithMinimizeToTray(tray)
+        ///     .ShowDialog();
+        /// </code>
+        /// </example>
+        /// <param name="tray">The tray icon the form goes to</param>
+        /// <returns>Fluent interface for defining your GPAL form</returns>
+        public IAllowFormSettingsAndActions WithMinimizeToTray(IGPALTray tray)
+        {
+            GPALTray gpalTray = tray as GPALTray;
+            GPALFormForm form = FormSettings.myForm;
+
+            if (null == gpalTray)
+                GPAL.PublishSimpleEvent(GPALEventType.ERROR, "WithMinimizeToTray was given no tray, so the form minimizes to the taskbar", this, GPALObjectType.GPALForm);
+            else
+            {
+                bool inTray = false;
+
+                // however the form comes back, the icon's double-click, Alt+Tab or code, its taskbar button comes back
+                form.Resize += (sender, e) =>
+                {
+                    if (FormWindowState.Minimized == form.WindowState && false == inTray)
+                    {
+                        inTray = true;
+                        GPALTray.SetTaskbarButton(form.Handle, false);
+                        gpalTray.Show();
+                    }
+                    else if (FormWindowState.Minimized != form.WindowState && true == inTray)
+                    {
+                        inTray = false;
+                        GPALTray.SetTaskbarButton(form.Handle, true);
+                    }
+                };
+                Action restore = () =>
+                {
+                    if (FormWindowState.Minimized == form.WindowState)
+                        form.WindowState = FormWindowState.Normal;
+                    form.Activate();
+                };
+
+                // the icon is made on the form's thread once the form is up; one made before then has its own thread
+                gpalTray.ForForm(form, (sender, e) =>
+                {
+                    if (true == form.InvokeRequired)
+                        form.BeginInvoke(restore);
+                    else
+                        restore();
+                });
+
+                // started by Windows at logon: the form opens minimized, which sends it to the tray
+                if (RunAt.Logon == GPALStartup.StartedAt)
+                {
+                    form.Load += (sender, e) => form.WindowState = FormWindowState.Minimized;
+                    // the taskbar adds the button once the window first shows, which can come after the minimize took it away
+                    form.Shown += (sender, e) => form.BeginInvoke((Action)(() =>
+                    {
+                        if (true == inTray)
+                            GPALTray.SetTaskbarButton(form.Handle, false);
+                    }));
+                }
+            }
+
+            return this;
+        }
+        /// <summary>
+        /// Has Windows start the program by itself, through a Task Scheduler task named "GPAL", the program's name and the user's.
+        /// A task that already matches is left alone, so this can sit in the form's chain and run every time.
+        /// <list type="bullet">
+        /// <item>RunAt.Logon: when you log on, 30 seconds later. A form with WithMinimizeToTray opens in the tray.</item>
+        /// <item>RunAt.WindowsStart: when the computer starts, 30 seconds later, before anyone logs on. There is no
+        /// desktop, so the form runs unseen and nothing shows on screen; send alerts with GPAL.Mail or GPAL.Notify.
+        /// Setting it needs the program run as administrator once.</item>
+        /// <item>RunAt.Never: removes the task.</item>
+        /// </list>
+        /// GPAL.StartedAt says which started this run. The task starts the program with an argument, --gpal-logon or
+        /// --gpal-windows-start, which a program reading its own arguments should pass over.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// GPAL.Form
+        ///     .WithTitle("FilingWatcher")
+        ///     .WithMinimizeToTray(tray)
+        ///     .WithRunAt(RunAt.Logon)
+        ///     .ShowDialog();
+        /// </code>
+        /// </example>
+        /// <param name="runAt">When Windows starts the program</param>
+        /// <returns>Fluent interface for defining your GPAL form</returns>
+        public IAllowFormSettingsAndActions WithRunAt(RunAt runAt)
+        {
+            GPALStartup.Register(runAt, this);
 
             return this;
         }
