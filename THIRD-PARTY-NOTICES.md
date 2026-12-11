@@ -13,6 +13,7 @@ Summary
 |------------------------------------------------------|-------------------|--------------|---------------------------------------------------------|
 | BouncyCastle.Cryptography                            | 2.7.0             | MIT          | Legion of the Bouncy Castle Inc. 2000-2026              |
 | ClosedXML                                            | 0.105.1           | MIT          | Jan Havlicek, Francois Botha, Aleksei Pankratev, Manuel de Leon, Amir Ghezelbash |
+| Docnet.Core (GPAL.PDF)                               | 2.6.0             | MIT          | Modestas Petravicius                                    |
 | FluentFTP                                            | 55.1.0            | MIT          | Robin Rodricks and FluentFTP Contributors 2015          |
 | HtmlAgilityPack                                      | 1.13.0            | MIT          | ZZZ Projects Inc.                                       |
 | MailKit                                              | 4.18.1            | MIT          | .NET Foundation and Contributors (Jeffrey Stedfast)     |
@@ -40,6 +41,9 @@ Summary
 | OpenCvSharp4.runtime.win                             | 4.13.0.20260627   | Apache-2.0   | shimat, 2008-2026                                       |
 | Selenium.Support                                     | 4.51.0            | Apache-2.0   | Software Freedom Conservancy, 2024                      |
 | Selenium.WebDriver                                   | 4.51.0            | Apache-2.0   | Software Freedom Conservancy, 2024                      |
+| Tesseract (GPAL.OCR)                                 | 5.2.0             | Apache-2.0   | Charles Weld, 2012-2020                                 |
+| Tesseract.Data.English (GPAL.OCR)                    | 4.0.0             | Apache-2.0   | Charles Weld, 2012-2020                                 |
+| PDFium (GPAL.PDF, from Docnet.Core)                  | 2.6.0             | BSD-3-Clause | The PDFium Authors, 2014                                |
 
 No GPL, LGPL, or AGPL licensed packages were found among GPAL's direct
 NuGet dependencies as of this review.
@@ -49,7 +53,7 @@ The MIT License
 ================
 
 The following packages are licensed under the MIT License: BouncyCastle.Cryptography,
-ClosedXML, FluentFTP, HtmlAgilityPack, MailKit, Microsoft.Bcl.Cryptography,
+ClosedXML, Docnet.Core, FluentFTP, HtmlAgilityPack, MailKit, Microsoft.Bcl.Cryptography,
 Microsoft.Extensions.Logging.Abstractions, Microsoft.NETCore.Portable.Compatibility,
 Microsoft.OpenApi.Readers, MimeKit, Nager.PublicSuffix, Newtonsoft.Json,
 ReverseMarkdown, SSH.NET, System.Collections.NonGeneric, System.Drawing.Primitives,
@@ -86,7 +90,7 @@ Apache License, Version 2.0
 
 The following packages are licensed under the Apache License, Version 2.0:
 OpenCvSharp4, OpenCvSharp4.Extensions, OpenCvSharp4.runtime.win,
-Selenium.Support, and Selenium.WebDriver.
+Selenium.Support, Selenium.WebDriver, Tesseract, and Tesseract.Data.English.
 
                                  Apache License
                            Version 2.0, January 2004
@@ -264,3 +268,41 @@ Selenium.Support, and Selenium.WebDriver.
       of your accepting any such warranty or additional liability.
 
    END OF TERMS AND CONDITIONS
+
+
+The BSD 3-Clause License
+=========================
+
+GPAL.PDF carries PDFium's pdfium.dll, 32-bit and 64-bit, from Docnet.Core. PDFium
+is licensed under the BSD 3-Clause License below. PDFium's full license file,
+which also covers the libraries built into it (libpng, LibTIFF, Anti-Grain
+Geometry, FreeType, Little CMS, OpenJPEG, zlib, libjpeg-turbo, the Independent
+JPEG Group's software and ICU), is in the GPAL.PDF package as PDFIUM-LICENSE.txt.
+
+    Copyright 2014 The PDFium Authors
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+
+       * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+       * Redistributions in binary form must reproduce the above
+    copyright notice, this list of conditions and the following disclaimer
+    in the documentation and/or other materials provided with the
+    distribution.
+       * Neither the name of Google Inc. nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

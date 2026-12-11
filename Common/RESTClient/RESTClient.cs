@@ -55,6 +55,9 @@ namespace GenerallyPositive
         private readonly List<(string Endpoint, object Parameters, string HttpMethod, string NextResultName)?> _workflowStates = new List<(string, object, string, string)?>();
         private bool _customEndpoint = false;
         private string _endpoint;
+        // The endpoint WithEndpoint named. Several share one path (scroll-window), so the path alone can't say which
+        // endpoint's parameter rules apply.
+        private ApiEndpoint? _apiEndpoint;
         private object _parameters;
         private string _httpMethod = "GET";
         internal ContentEncoding _contentEncoding = ContentEncoding.Json; // Default to JSON
@@ -303,6 +306,7 @@ namespace GenerallyPositive
         public IAllowRESTParametersOrExecution WithEndpoint(string endpoint)
         {
             _endpoint = endpoint;
+            _apiEndpoint = null;
             _customEndpoint = true;
             return this;
         }
@@ -314,6 +318,8 @@ namespace GenerallyPositive
         /// <returns></returns>
         public IAllowRESTParametersOrExecution WithEndpoint(ApiEndpoint endpoint)
         {
+            _apiEndpoint = endpoint;
+
             if (null == _helper)
             {
                 GPAL.PublishSimpleEvent(GPALEventType.WARNING,
@@ -512,6 +518,7 @@ namespace GenerallyPositive
             _parameters = null;
             _httpMethod = "GET";
             _endpoint = null;
+            _apiEndpoint = null;
             // Clears the per-call parameters at the end of Execute and Execute<T>. Headers stay: Authorization, Cookie
             // and User-Agent belong to the client. Execute clears _nextResultName itself.
         }
@@ -588,6 +595,21 @@ namespace GenerallyPositive
             return dict;
         }
 
+
+        /// <summary>
+        /// The endpoint whose parameter rules apply to this call: the one WithEndpoint named while the path is still
+        /// its own, otherwise the first endpoint with this path.
+        /// </summary>
+        /// <returns>The endpoint to validate against</returns>
+        private ApiEndpoint EndpointToValidate()
+        {
+            ApiEndpoint endpoint = RESTHelper.Endpoints.FirstOrDefault(kvp => kvp.Value == _endpoint).Key;
+
+            if (null != _apiEndpoint && true == RESTHelper.Endpoints.TryGetValue(_apiEndpoint.Value, out string path) && path == _endpoint)
+                endpoint = _apiEndpoint.Value;
+
+            return endpoint;
+        }
 
         internal bool ValidateParameters(ApiEndpoint endpoint, IDictionary<string, object> parmsToValidate = null)
         {

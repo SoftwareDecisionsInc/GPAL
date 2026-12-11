@@ -302,11 +302,15 @@ namespace GenerallyPositive
                     return DateTime.Now.ToString("yyyyMMddHHmmssfff");
             }
         }
+        // the url each file DownloadToFile wrote came from, by the file's path
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> DownloadedFrom = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>
         /// Downloads a url with a plain HTTP request, for a file that needs no browser session.<br/>
         /// No cookies or anti-bot clearance are sent, so a protected file returns 401 or 403; use
         /// <see cref="FetchOrDownloadInTab"/> with a browser.<br/>
-        /// An existing file is only re-downloaded if the server says it changed.
+        /// An existing file this url downloaded is only downloaded again if the server says it changed. A file of the
+        /// same name another url left is not this url's copy, so it is downloaded in full.
         /// </summary>
         /// <param name="filename">file to save to</param>
         /// <param name="downloadUrl">Url to download</param>
@@ -329,7 +333,9 @@ namespace GenerallyPositive
                             ? MagicHelper.GetUserAgentString(BrowserType.Chrome)
                             : GPAL.GPALSettings.UserAgent);
 
-                    if (true == File.Exists(filename))
+                    // two urls can end in the same file name, as scans numbered within a folder per month do, so the
+                    // server is asked "changed since" only about the url that wrote the file
+                    if (true == File.Exists(filename) && true == DownloadedFrom.TryGetValue(filename, out string from) && url == from)
                         request.Headers.IfModifiedSince = File.GetLastWriteTimeUtc(filename);
 
                     System.Net.Http.HttpResponseMessage response = client.SendAsync(request).GetAwaiter().GetResult();
@@ -357,6 +363,7 @@ namespace GenerallyPositive
 
                         // WriteAllBytes has returned, so the file is complete; no size polling.
                         downloaded = true;
+                        DownloadedFrom[filename] = url;
                     }
                 }
             }
@@ -2149,12 +2156,20 @@ namespace GenerallyPositive
             url = UpgradeToHttps(url, browser);
 
             bool gotIt = FetchToFile(url, localPath, browser);
+            string type = string.Empty;
+            bool servedAsFile = false == gotIt && true == ServedAsFile(url, browser, out type);
 
             // A rendered page is saved by reading its source, as right-click Save As does. No download, nothing to wait
             // for. A url the server plainly calls a file is not opened in a tab to find out: Edge asks Save As for a
             // download started in a tab of its own, and a dialog on a hidden desktop has no one to answer it.
-            if (false == gotIt && false == ServedAsFile(url, browser))
+            if (false == gotIt && false == servedAsFile)
                 gotIt = SaveSourceInTab(url, localPath, browser);
+
+            // A picture or plain text the browser shows rather than downloads, so a download in the tab never comes.
+            // Opened in the tab, the file is the page, and fetching it from there is not cross origin, as fetching it
+            // from a page on another site can be.
+            if (false == gotIt && true == servedAsFile && true == IsShownInline(type))
+                gotIt = FetchFromItsOwnPage(url, localPath, browser);
 
             // changes the current unit of work
             if (false == gotIt)
@@ -2225,10 +2240,13 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="url">The url to ask about</param>
         /// <param name="browser">The browser the file is for, whose user agent the request carries</param>
+        /// <param name="type">Receives the type the server gave, such as image/gif, or empty when it gave none or was sent as an attachment</param>
         /// <returns>True when the server says it is a file</returns>
-        internal static bool ServedAsFile(string url, IBrowser browser)
+        internal static bool ServedAsFile(string url, IBrowser browser, out string type)
         {
             bool retVal = false;
+
+            type = string.Empty;
 
             using (System.Net.Http.HttpClient probe = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMilliseconds(HttpsUpgradeProbeMs) })
             using (System.Net.Http.HttpRequestMessage head = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Head, url))
@@ -2241,14 +2259,18 @@ namespace GenerallyPositive
                 {
                     using (System.Net.Http.HttpResponseMessage answer = probe.SendAsync(head).GetAwaiter().GetResult())
                     {
-                        string type = answer.Content?.Headers?.ContentType?.MediaType ?? string.Empty;
+                        string given = answer.Content?.Headers?.ContentType?.MediaType ?? string.Empty;
                         bool attachment = true == string.Equals("attachment", answer.Content?.Headers?.ContentDisposition?.DispositionType, StringComparison.OrdinalIgnoreCase);
 
                         retVal = true == answer.IsSuccessStatusCode
-                              && (true == attachment || (0 < type.Length && false == type.Contains("html")));
+                              && (true == attachment || (0 < given.Length && false == given.Contains("html")));
+
+                        // an attachment downloads whatever its type, so only a file sent inline keeps its type
+                        if (true == retVal && false == attachment)
+                            type = given;
 
                         if (true == retVal)
-                            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{url}] is served as a file ([{(true == attachment ? "attachment" : type)}]), so it is downloaded without opening it as a page", null, GPALObjectType.Other);
+                            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{url}] is served as a file ([{(true == attachment ? "attachment" : given)}]), so it is not saved as a page", null, GPALObjectType.Other);
                     }
                 }
                 catch (System.Net.Http.HttpRequestException)
@@ -2258,6 +2280,49 @@ namespace GenerallyPositive
                 {
                 }
             }
+
+            return retVal;
+        }
+
+        /// <summary>
+        /// Whether a browser shows a file of this type in the tab rather than downloading it: the pictures every
+        /// browser shows, or plain text. Other pictures, such as a TIFF scan, download, so a tab opened on one would
+        /// start a download, or on Edge ask Save As.
+        /// </summary>
+        /// <param name="type">The type the server gave, such as image/gif</param>
+        /// <returns>True when the browser shows it</returns>
+        private static bool IsShownInline(string type)
+        {
+            return true == ShownInline.Contains(type, StringComparer.OrdinalIgnoreCase);
+        }
+
+        // the types every browser GPAL drives shows in the tab
+        private static readonly string[] ShownInline =
+        {
+            "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/svg+xml", "image/avif",
+            "image/x-icon", "image/vnd.microsoft.icon", "text/plain"
+        };
+
+        /// <summary>
+        /// Opens a file the browser shows, a picture or plain text, in the workflow's tab, fetches it from there and
+        /// writes it to <paramref name="localPath"/>, then puts the tab back where it was. In its own tab the file is
+        /// the page, so the fetch is not cross origin.
+        /// </summary>
+        /// <param name="url">Absolute http or https url of the file</param>
+        /// <param name="localPath">Where the file should end up</param>
+        /// <param name="browser">Browser whose session can reach the url</param>
+        /// <returns>True when the file was written</returns>
+        private static bool FetchFromItsOwnPage(string url, string localPath, IBrowser browser)
+        {
+            string wasOn = browser.CurrentUrl;
+
+            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{url}] is shown by the browser rather than downloaded, so it is fetched from a tab showing it", browser, GPALObjectType.Browser);
+            browser.GoTo(url);
+
+            bool retVal = FetchToFile(url, localPath, browser);
+
+            if (false == UrlHelper.AreEquivalent(((Browser.Browser)browser).GetSetCurrentUrl(), wasOn))
+                browser.GoTo(wasOn);
 
             return retVal;
         }

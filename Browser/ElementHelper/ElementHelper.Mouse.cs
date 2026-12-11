@@ -392,6 +392,61 @@ namespace GenerallyPositive.Browser
             }
 
         }
+
+        /// <summary>
+        /// Where an element is, in the viewport or on the screen, by the same arithmetic as HardwareMoveTo: its
+        /// document position less the page's scroll, plus the frames it sits in, plus the browser's content area
+        /// for the screen. Puppeteer's position is read fresh first. An image match stays where it was found, on
+        /// the screen or, when it was matched on a capture of the page, in the viewport.
+        /// </summary>
+        /// <param name="browser">The browser the element is in</param>
+        /// <param name="element">The element</param>
+        /// <param name="onScreen">True for screen pixels, false for pixels from the viewport's top left</param>
+        /// <returns>The element's rectangle</returns>
+        internal static Rectangle ElementRectangle(Browser browser, GPALElement element, bool onScreen)
+        {
+            Rectangle retVal;
+
+            if ("GPALElement" == element.TagName)
+            {
+                bool inViewport = CoordinateSpace.Viewport == element.CoordinateSpace;
+                retVal = new Rectangle(element.Location, element.Size);
+
+                if (onScreen == inViewport)
+                {
+                    Rectangle content = GetWindowRectangle(browser);
+                    retVal.Offset(true == onScreen ? content.X : -content.X, true == onScreen ? content.Y : -content.Y);
+                }
+            }
+            else
+            {
+                if (true == browser.UsePuppeteer)
+                    RefreshLocation(browser, element);
+
+                Point scroll = true == browser.UseOttoMagic
+                    ? new Point(browser.MagicHelper.WindowPageOffsetX(), browser.MagicHelper.WindowPageOffsetY())
+                    : true == browser.UsePuppeteer
+                        ? new Point(browser.PuppeteerClient.WindowPageOffsetX().Execute<int>(), browser.PuppeteerClient.WindowPageOffsetY().Execute<int>())
+                        : GetPageOffset(browser);
+                Point frames = Point.Empty;
+
+                if (null != browser.CurrentUOW.ContextPath)
+                    foreach (UnitOfWork.WebElementWithType context in browser.CurrentUOW.ContextPath)
+                        if (ElementType.IFrame == context.elementType)
+                            frames.Offset(context.gPalElement.Location.X, context.gPalElement.Location.Y);
+
+                retVal = new Rectangle(element.Location.X + frames.X - scroll.X, element.Location.Y + frames.Y - scroll.Y, element.Size.Width, element.Size.Height);
+
+                if (true == onScreen)
+                {
+                    Rectangle content = GetWindowRectangle(browser);
+                    retVal.Offset(content.X, content.Y);
+                }
+            }
+
+            return retVal;
+        }
+
         /// <summary>
         /// Computes the absolute screen coordinates of <paramref name="element"/> (accounting for iframe nesting
         /// and the selector's offset) and moves the hardware mouse there. Same logic as hardware hover.

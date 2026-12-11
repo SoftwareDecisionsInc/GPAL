@@ -60,7 +60,7 @@ namespace GenerallyPositive
         public string LogDirectory { get; private set; }
         /// <summary>
         /// The name of the file the last entry was written to, with <see cref="FilenamePattern"/> applied,
-        /// e.g. DeadMikes_20260819.log. Null until something has been logged to a file.
+        /// e.g. MyApp_20260819.log. Null until something has been logged to a file.
         /// </summary>
         public string LogFilename { get; private set; }
         /// <summary>

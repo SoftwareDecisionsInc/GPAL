@@ -381,12 +381,9 @@ namespace GenerallyPositive.Application
         {
             GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Saving [{CurrentUOW.RetGrid?.Rows ?? 0}] rows of window data to [{file?.Filename}].", this, GPALObjectType.Application);
 
-            var converter = GPAL.Converter.WithInput(CurrentUOW.RetGrid).WithColumnNames(ResolveHeaderColumns(file));
-            // Naming headers via WithHeader is clear intent to write them; declare it so the output emits a
-            // header row unless the output file explicitly turns it off (WithFirstLineIsColumnNames(false)).
-            if (null != CurrentUOW.HeaderList && 0 < CurrentUOW.HeaderList.Count)
-                converter.WithFirstLineHasColumnNames(true);
-            converter.SaveTo(file);
+            // The column names write the header row unless the output file turns it off (WithFirstLineIsColumnNames(false)).
+            // The grid's rows are all data, so its first line is never named as the column names: that would drop it.
+            GPAL.Converter.WithInput(CurrentUOW.RetGrid).WithColumnNames(ResolveHeaderColumns(file)).SaveTo(file);
             return this;
         }
 

@@ -348,7 +348,7 @@ namespace GenerallyPositive.GPALForm
         /// <code>
         ///     GPAL.DataGridView
         ///         .WithInput(GPAL.Database
-        ///             .WithServerName(@"HORNET2\DEADMIKE")
+        ///             .WithServerName(@"MYSERVER\SQLEXPRESS")
         ///             .WithDatabaseName("GPAL")
         ///             .WithDatabaseType(DatabaseType.SQLServer)
         ///             .WithTableName("Orders")

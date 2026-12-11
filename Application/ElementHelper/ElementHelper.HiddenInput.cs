@@ -251,7 +251,7 @@ namespace GenerallyPositive.Application
                         if (null != text && (-1 == scan || (ModifierKeys.NONE == modifierKeys && ' ' <= text[at] && false == inMenu)))
                             SendMessageTimeout(focus, WM_CHAR, new IntPtr(text[at]), new IntPtr(1), SMTO_NORMAL, REPLY_MS, out IntPtr _);
                         else
-                            Key(application, root, focus, inMenu, (byte)(scan & 0xFF), modifierKeys
+                            SendHiddenKey(application, root, focus, inMenu, (byte)(scan & 0xFF), modifierKeys
                                 | (null != text && 0 != (scan & 0x100) ? ModifierKeys.Shift : ModifierKeys.NONE)
                                 | (null != text && 0 != (scan & 0x200) ? ModifierKeys.Control : ModifierKeys.NONE)
                                 | (null != text && 0 != (scan & 0x400) ? ModifierKeys.Alt : ModifierKeys.NONE));
@@ -271,7 +271,7 @@ namespace GenerallyPositive.Application
         /// <param name="inMenu">Whether a menu is open, which reads the keys itself</param>
         /// <param name="virtualKey">The key</param>
         /// <param name="modifierKeys">Shift, Control and Alt held with it</param>
-        private static void Key(Application application, IntPtr root, IntPtr focus, bool inMenu, byte virtualKey, ModifierKeys modifierKeys)
+        private static void SendHiddenKey(Application application, IntPtr root, IntPtr focus, bool inMenu, byte virtualKey, ModifierKeys modifierKeys)
         {
             uint thread = GetWindowThreadProcessId(focus, out uint _);
             bool shortcut = false == inMenu && root == GetAncestor(focus, GA_ROOT)

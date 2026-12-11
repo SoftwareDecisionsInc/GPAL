@@ -821,10 +821,17 @@ namespace GenerallyPositive.Browser
         /// For input tokens/strings: This will repeat the same input into multiple elements, up to rowCount of lines.<br/>
         /// Called before any .WithSelector, or after an action, it sets the browser's value; otherwise it sets this unit of work's value.
         /// </summary>
-        /// <param name="rowCount">Set total number of entries to retrieve (if this is longer than a page size).<br/>If less than the page size, retrieve the 'top rowCount' rows on each page for the number of pages specified using .WithPages(pageCount)<br/>int.MaxValue [default] work with all rows.</param>
+        /// <param name="rowCount">Set total number of entries to retrieve (if this is longer than a page size).<br/>If less than the page size, retrieve the 'top rowCount' rows on each page for the number of pages specified using .WithPages(pageCount)<br/>int.MaxValue [default] work with all rows.<br/>A count below 1 is taken as 1, with a warning.</param>
         /// <returns>Fluent interface to write your workflow</returns>
         public IAllowAfterAnySelectorExceptWithAll WithAllThatMatch(int rowCount = int.MaxValue)
         {
+            // a count below 1 would match nothing; all that match is WithAllThatMatch() with no count
+            if (1 > rowCount)
+            {
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"WithAllThatMatch was given [{rowCount}], which matches nothing, so [1] is used. For all that match, leave the count out: WithAllThatMatch()", this, GPALObjectType.Browser);
+                rowCount = 1;
+            }
+
             // Before any selector, or after an action, this sets the browser's value; otherwise this unit of work's
             if (0 == CurrentUOW.WithSelectorList.Count || true == CurrentUOW.ActionCalled)
                 BrowserSettings.WithAllThatMatch = rowCount;

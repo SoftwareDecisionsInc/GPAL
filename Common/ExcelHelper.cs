@@ -336,6 +336,10 @@ namespace GenerallyPositive
         /// <param name="sheetNames">Original sheet names (optional). If null or not enough entries, generic names will be used.</param>
         /// <param name="gridHasHeaderLines">True when each sheet in the grid starts with its header line. The header line is never written as a row; a header written takes its place.</param>
         /// <param name="writeHeaders">If true, the column header row will be written to each sheet that has names or a header line.</param>
+        /// <param name="addingToContent">True to add to the workbook already at outputPath: a sheet's rows go below the
+        /// last row used of the workbook's sheet of the same name, or with no name given, of the sheet in the same place,
+        /// and a sheet the workbook does not have is added. A workbook that cannot be opened is left as it was, with an
+        /// exception event.</param>
         public static void WriteXlsxFromTokenizedData(
             string outputPath,
             IGPALGrid<string> grid,
@@ -343,13 +347,46 @@ namespace GenerallyPositive
             IGPALGrid<string> columnNamesPerSheet,
             List<string> sheetNames,
             bool gridHasHeaderLines,
-            bool writeHeaders = true)
+            bool writeHeaders = true,
+            bool addingToContent = false)
         {
             if (grid == null) throw new ArgumentNullException(nameof(grid));
             if (rowsPerSheet == null) throw new ArgumentNullException(nameof(rowsPerSheet));
             if (columnNamesPerSheet == null) throw new ArgumentNullException(nameof(columnNamesPerSheet));
 
-            using var workbook = new XLWorkbook();
+            XLWorkbook opened = null;
+
+            // a workbook added to is opened as it is; one that cannot be, such as a file that is not a workbook or one
+            // open in Excel, is not written over
+            if (true == addingToContent)
+                try
+                {
+                    opened = new XLWorkbook(outputPath);
+                }
+                catch (Exception ex)
+                {
+                    GPAL.PublishSimpleEvent(Enums.GPALEventType.EXCEPTION, $"Nothing is added to [{outputPath}]", columnNamesPerSheet, Enums.GPALObjectType.Other, ex);
+                }
+
+            if (false == addingToContent || null != opened)
+                WriteXlsxSheets(opened ?? new XLWorkbook(), outputPath, grid, rowsPerSheet, columnNamesPerSheet, sheetNames, gridHasHeaderLines, writeHeaders, addingToContent);
+        }
+
+        /// <summary>
+        /// Writes the grid's sheets into the workbook and saves it to outputPath, as WriteXlsxFromTokenizedData says.
+        /// </summary>
+        private static void WriteXlsxSheets(
+            XLWorkbook book,
+            string outputPath,
+            IGPALGrid<string> grid,
+            List<int> rowsPerSheet,
+            IGPALGrid<string> columnNamesPerSheet,
+            List<string> sheetNames,
+            bool gridHasHeaderLines,
+            bool writeHeaders,
+            bool addingToContent)
+        {
+            using var workbook = book;
 
             // A grid not read from a workbook has no sheet layout. Treat it as one sheet; otherwise saving throws.
             if (0 == rowsPerSheet.Count && 0 < grid.Rows)
@@ -362,10 +399,37 @@ namespace GenerallyPositive
                 int totalRowsThisSheet = rowsPerSheet[sheetIdx];
                 if (totalRowsThisSheet == 0) continue;
 
+                bool sheetNamed = sheetNames != null && sheetIdx < sheetNames.Count;
+                string sheetName = true == sheetNamed
+                    ? sheetNames[sheetIdx]
+                    : $"Sheet{sheetIdx + 1}";
+
+                // added to a workbook, a sheet's rows go to its sheet of the same name, or with no name given, to the
+                // sheet in the same place; a sheet it does not have is added, under a name no sheet of it has
+                IXLWorksheet worksheet = null;
+
+                if (true == addingToContent)
+                {
+                    if (true == sheetNamed)
+                        workbook.Worksheets.TryGetWorksheet(sheetName, out worksheet);
+                    else if (sheetIdx < workbook.Worksheets.Count)
+                        worksheet = workbook.Worksheet(sheetIdx + 1);
+
+                    for (int suffix = 2; null == worksheet && true == workbook.Worksheets.Contains(sheetName); suffix++)
+                        sheetName = $"{(true == sheetNamed ? sheetNames[sheetIdx] : "Sheet")}{suffix}";
+                }
+
+                // rows added to a sheet go below its last row used, under its own header
+                int destRow = (worksheet?.LastRowUsed()?.RowNumber() ?? 0) + 1;
+
+                if (null == worksheet)
+                    worksheet = workbook.Worksheets.Add(sheetName);
+
                 // The header written is the sheet's names, else the header line it starts with; a sheet with neither
-                // gets none. The header line is never written as a row, as a csv output leaves it out when no header is written.
+                // gets none, and so does a sheet that has rows already, as rows added to it go under its own header.
+                // The header line is never written as a row, as a csv output leaves it out when no header is written.
                 bool sheetHasNames = sheetIdx < columnNamesPerSheet.Rows;
-                bool writeSheetHeader = true == writeHeaders && (true == sheetHasNames || true == gridHasHeaderLines);
+                bool writeSheetHeader = true == writeHeaders && (true == sheetHasNames || true == gridHasHeaderLines) && 1 == destRow;
                 int startOffset = true == gridHasHeaderLines ? 1 : 0;
 
                 // A sheet with no column names takes its header line, or with no header written as many columns as its
@@ -386,30 +450,21 @@ namespace GenerallyPositive
                     columnNames = Enumerable.Repeat(string.Empty, widestRow).ToList();
                 }
 
-                // a header with fewer names than the sheet's widest row gets names made for the other columns, so
-                // every value is written
-                if (true == writeSheetHeader)
+                // every value is written: a header with fewer names than the sheet's widest row gets names made for the
+                // other columns, and with no header written the columns reach the widest row
+                int widestDataRow = 0;
+
+                for (int rowIdx = currentRowInGrid + startOffset; rowIdx < currentRowInGrid + totalRowsThisSheet; rowIdx++)
+                    widestDataRow = Math.Max(widestDataRow, grid[rowIdx].Count);
+
+                if (columnNames.Count < widestDataRow && true == writeSheetHeader)
                 {
-                    int widestDataRow = 0;
-
-                    for (int rowIdx = currentRowInGrid + startOffset; rowIdx < currentRowInGrid + totalRowsThisSheet; rowIdx++)
-                        widestDataRow = Math.Max(widestDataRow, grid[rowIdx].Count);
-
-                    if (columnNames.Count < widestDataRow)
-                    {
-                        int namedCount = columnNames.Count;
-                        columnNames = ConverterHelper.NamesForWidth(columnNames, widestDataRow);
-                        GPAL.PublishSimpleEvent(Enums.GPALEventType.WARNING, $"[{outputPath}] has [{namedCount}] column names for [{widestDataRow}] columns, so the others are named [{string.Join(",", columnNames.Skip(namedCount))}]", columnNamesPerSheet, Enums.GPALObjectType.Other);
-                    }
+                    int namedCount = columnNames.Count;
+                    columnNames = ConverterHelper.NamesForWidth(columnNames, widestDataRow);
+                    GPAL.PublishSimpleEvent(Enums.GPALEventType.WARNING, $"[{outputPath}] has [{namedCount}] column names for [{widestDataRow}] columns, so the others are named [{string.Join(",", columnNames.Skip(namedCount))}]", columnNamesPerSheet, Enums.GPALObjectType.Other);
                 }
-
-                string sheetName = sheetNames != null && sheetIdx < sheetNames.Count
-                    ? sheetNames[sheetIdx]
-                    : $"Sheet{sheetIdx + 1}";
-
-                var worksheet = workbook.Worksheets.Add(sheetName);
-
-                int destRow = 1;
+                else if (columnNames.Count < widestDataRow)
+                    columnNames = columnNames.Concat(Enumerable.Repeat(string.Empty, widestDataRow - columnNames.Count)).ToList();
 
                 // Header
                 if (true == writeSheetHeader)

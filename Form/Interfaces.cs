@@ -380,6 +380,8 @@ namespace GenerallyPositive.GPALForm
         IAllowFormSettingsAndActions WithMinimizeToTray(IGPALTray tray);
         [Settings(Description = "Has Windows start the program by itself: RunAt.Logon opens it in the tray when you log on, RunAt.WindowsStart runs it unseen when the computer starts, and RunAt.Never removes that")]
         IAllowFormSettingsAndActions WithRunAt(RunAt runAt);
+        [Settings(Description = "Has Windows start the program once, at the date and time given, while you are logged on; a start missed while the computer was off runs as soon as it can after. Setting it again moves it, and RunAt.Never removes it")]
+        IAllowFormSettingsAndActions WithRunAt(DateTime at);
     }
     public interface IAllowControlSettingsAndChartSettings
         : IAllowControlSettings

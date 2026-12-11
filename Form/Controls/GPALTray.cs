@@ -147,7 +147,7 @@ namespace GenerallyPositive.GPALForm
                 Icon previous = icon;
 
                 icon = loaded;
-                OnOwner(ApplyLook);
+                OnIconThread(ApplyLook);
                 previous?.Dispose();
             }
 
@@ -173,7 +173,7 @@ namespace GenerallyPositive.GPALForm
             }
 
             text = wanted;
-            OnOwner(ApplyLook);
+            OnIconThread(ApplyLook);
 
             return this;
         }
@@ -190,7 +190,7 @@ namespace GenerallyPositive.GPALForm
             {
                 items.Add(item);
                 menuChanged = true;
-                OnOwner(ApplyMenu);
+                OnIconThread(ApplyMenu);
             }
 
             return this;
@@ -203,7 +203,7 @@ namespace GenerallyPositive.GPALForm
         {
             items.Add(null);
             menuChanged = true;
-            OnOwner(ApplyMenu);
+            OnIconThread(ApplyMenu);
 
             return this;
         }
@@ -274,10 +274,10 @@ namespace GenerallyPositive.GPALForm
         /// <returns>Fluent interface to show a balloon, change the tray or hide it</returns>
         public IAllowTraySettingsAndActions Show()
         {
-            Create();
+            EnsureIcon();
 
             hidden.Reset();
-            OnOwner(() =>
+            OnIconThread(() =>
             {
                 ApplyLook();
                 ApplyMenu();
@@ -330,7 +330,7 @@ namespace GenerallyPositive.GPALForm
                 if (true == hidden.WaitOne(0))
                     Show();
 
-                OnOwner(() => notifyIcon.ShowBalloonTip(BALLOON_MS, balloonTitle, message, balloonIcon));
+                OnIconThread(() => notifyIcon.ShowBalloonTip(BALLOON_MS, balloonTitle, message, balloonIcon));
 
                 GPAL.PublishSimpleEvent(GPALEventType.INFO, $"The tray showed a balloon: [{message}]", this, GPALObjectType.GPALForm);
             }
@@ -343,7 +343,7 @@ namespace GenerallyPositive.GPALForm
         /// <returns>Fluent interface to show it again</returns>
         public IAllowTraySettingsAndActions Hide()
         {
-            OnOwner(() =>
+            OnIconThread(() =>
             {
                 notifyIcon.Visible = false;
                 dialogLoop?.ExitThread();
@@ -374,7 +374,7 @@ namespace GenerallyPositive.GPALForm
         /// where the form's controls live; else the calling thread when it runs Windows Forms; else a thread of its
         /// own with a message loop, so the menu and clicks work in a program with no form.
         /// </summary>
-        private void Create()
+        private void EnsureIcon()
         {
             Control host = null != form && true == form.IsHandleCreated ? form : FirstForm();
 
@@ -382,13 +382,13 @@ namespace GenerallyPositive.GPALForm
                 host.Invoke((Action)(() =>
                 {
                     if (null == notifyIcon)
-                        Build();
+                        BuildIcon();
                 }));
             else
                 lock (creating)
                 {
                     if (null == notifyIcon && SynchronizationContext.Current is WindowsFormsSynchronizationContext)
-                        Build();
+                        BuildIcon();
                     else if (null == notifyIcon)
                         StartOwnThread();
                 }
@@ -426,7 +426,7 @@ namespace GenerallyPositive.GPALForm
             {
                 Thread thread = new Thread(() =>
                 {
-                    Build();
+                    BuildIcon();
                     ready.Set();
                     System.Windows.Forms.Application.Run();
                 });
@@ -442,15 +442,15 @@ namespace GenerallyPositive.GPALForm
         /// Makes the icon and the window calls are carried to, on the current thread, and takes the icon out of the
         /// tray when the program ends so no dead icon is left behind.
         /// </summary>
-        private void Build()
+        private void BuildIcon()
         {
             Control marshal = new Control();
             _ = marshal.Handle;   // the window exists from here, so Invoke can reach this thread
 
             NotifyIcon made = new NotifyIcon();
-            made.MouseClick += (sender, e) => Raise(MouseButtons.Left == e.Button ? ControlEventType.Click : ControlEventType.Default, sender);
-            made.MouseDoubleClick += (sender, e) => Raise(MouseButtons.Left == e.Button ? ControlEventType.DoubleClick : ControlEventType.Default, sender);
-            made.BalloonTipClicked += (sender, e) => Raise(ControlEventType.BalloonClick, sender);
+            made.MouseClick += (sender, e) => RaiseTrayEvent(MouseButtons.Left == e.Button ? ControlEventType.Click : ControlEventType.Default, sender);
+            made.MouseDoubleClick += (sender, e) => RaiseTrayEvent(MouseButtons.Left == e.Button ? ControlEventType.DoubleClick : ControlEventType.Default, sender);
+            made.BalloonTipClicked += (sender, e) => RaiseTrayEvent(ControlEventType.BalloonClick, sender);
 
             AppDomain.CurrentDomain.ProcessExit += (sender, e) => made.Visible = false;
 
@@ -462,7 +462,7 @@ namespace GenerallyPositive.GPALForm
         /// </summary>
         /// <param name="eventType">Click, DoubleClick or BalloonClick; Default runs none</param>
         /// <param name="sender">The NotifyIcon</param>
-        private void Raise(ControlEventType eventType, object sender)
+        private void RaiseTrayEvent(ControlEventType eventType, object sender)
         {
             (ControlEventType EventType, EventHandler Handler)[] current;
 
@@ -573,7 +573,7 @@ namespace GenerallyPositive.GPALForm
         /// Runs the action on the thread that owns the icon, waiting for it, or does nothing before the icon exists.
         /// </summary>
         /// <param name="action">What to do to the icon</param>
-        private void OnOwner(Action action)
+        private void OnIconThread(Action action)
         {
             if (null != owner && true == owner.InvokeRequired)
                 owner.Invoke(action);

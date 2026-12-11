@@ -241,6 +241,30 @@ namespace GenerallyPositive
         IGPALClipboard SaveTo(GPALFile file);
     }
     #endregion <Clipboard Interfaces>
+    #region <PDF Interfaces>
+    public interface IGPALPDF : IAllowPDFInput, IAllowPDFSettings, IAllowToGPALObject<IGPALPDF>
+    { }
+    public interface IAllowPDFInput
+    {
+        [Settings(Description = "The PDF file to read")]
+        IAllowPDFSettings WithInput(GPALFile file);
+    }
+    public interface IAllowPDFSettings : IAllowPDFInput
+    {
+        [Settings(Description = "The page to read, counted from 1. Every page when not set")]
+        IAllowPDFSettings WithPage(int page);
+        [Settings(Description = "The resolution pages are drawn at, 72 to 600. 300 when not set")]
+        IAllowPDFSettings WithDPI(int dpi);
+        [Action(Description = "The text layer as a table: a row per line, a cell per column")]
+        IGPALPDF SaveTo(ref IGPALGrid<string> grid);
+        [Action(Description = "The text layer as plain text")]
+        IGPALPDF SaveTo(ref string text);
+        [Action(Description = "One page drawn as a picture, ready for GPAL.OCR")]
+        IGPALPDF SaveTo(ref System.Drawing.Bitmap page);
+        [Action(Description = "The pages drawn as picture files, one per page, the format from the extension")]
+        IGPALPDF SaveTo(GPALFile file);
+    }
+    #endregion <PDF Interfaces>
     #region <Database Interfaces>
     public interface IGPALDatabase : IAllowDatabaseSettings, IAllowParameterLength, IAllowPrecsionScaleAndSettings, IAllowParametersAndActions
         , IAllowParametersAndUsing, IAllowParametersAndInto, IAllowDatabaseExecute, IAllowToGPALObject<IGPALDatabase>, System.IDisposable
@@ -1080,8 +1104,12 @@ namespace GenerallyPositive
         , IAllowToGPALObject<IGPALCertificate>
     {
         [Action(Description = "Connect over TLS and read the certificate the server offers: its dates, issuer, names and chain; the result is on LastResult")]
-        IAllowCertificateSettingsAndActions Check();
+        IAllowCertificateSettingsAndActions CheckCertificate();
         [Action(Description = "Connect over TLS and hand back the certificate the server offers: its dates, issuer, names and chain")]
+        IAllowCertificateSettingsAndActions CheckCertificate(out CertificateResult certificate);
+        [Obsolete("Use CheckCertificate. Check is removed in 2.0.")]
+        IAllowCertificateSettingsAndActions Check();
+        [Obsolete("Use CheckCertificate. Check is removed in 2.0.")]
         IAllowCertificateSettingsAndActions Check(out CertificateResult certificate);
     }
     public interface IGPALCertificate : IAllowCertificateSettingsAndActions, IGPALRemote
@@ -1093,8 +1121,12 @@ namespace GenerallyPositive
         , IAllowToGPALObject<IGPALPing>
     {
         [Action(Description = "Ping the server once and wait for its reply; the result is on LastResult")]
-        IAllowPingSettingsAndActions Check();
+        IAllowPingSettingsAndActions Ping();
         [Action(Description = "Ping the server once and hand back whether it replied and how long it took")]
+        IAllowPingSettingsAndActions Ping(out PingResult reply);
+        [Obsolete("Use Ping. Check is removed in 2.0.")]
+        IAllowPingSettingsAndActions Check();
+        [Obsolete("Use Ping. Check is removed in 2.0.")]
         IAllowPingSettingsAndActions Check(out PingResult reply);
     }
     public interface IGPALPing : IAllowPingSettingsAndActions, IGPALHost
@@ -1107,8 +1139,12 @@ namespace GenerallyPositive
         , IAllowToGPALObject<IGPALPort>
     {
         [Action(Description = "Open a TCP connection to the port and close it; the result is on LastResult")]
-        IAllowPortSettingsAndActions Check();
+        IAllowPortSettingsAndActions CheckPort();
         [Action(Description = "Open a TCP connection to the port, close it, and hand back whether it opened and how long it took")]
+        IAllowPortSettingsAndActions CheckPort(out PortResult port);
+        [Obsolete("Use CheckPort. Check is removed in 2.0.")]
+        IAllowPortSettingsAndActions Check();
+        [Obsolete("Use CheckPort. Check is removed in 2.0.")]
         IAllowPortSettingsAndActions Check(out PortResult port);
     }
     public interface IGPALPort : IAllowPortSettingsAndActions, IGPALRemote
@@ -1121,7 +1157,7 @@ namespace GenerallyPositive
     {
         // Where the last entry was written, as recorded by the logger.
         string LogDirectory { [Data(Description = "The folder the last entry was written to, with DirectoryStructure applied, e.g. logs/231")] get; }
-        string LogFilename { [Data(Description = "The name of the file the last entry was written to, with FilenamePattern applied, e.g. DeadMikes_20260819.log")] get; }
+        string LogFilename { [Data(Description = "The name of the file the last entry was written to, with FilenamePattern applied, e.g. MyApp_20260819.log")] get; }
         string LogFullPath { [Data(Description = "LogDirectory and LogFilename joined: the file the last entry went into")] get; }
     }
     public interface IAllowLoggingSettings : IAllowToGPALObject<IGPALLogger>

@@ -86,6 +86,13 @@ namespace GenerallyPositive.Application
         /// <returns>Fluent interface to write your workflow</returns>
         public IAllowAfterAnySelectorExceptWithAll WithAllThatMatch(int rowCount = int.MaxValue)
         {
+            // a count below 1 would match nothing; all that match is WithAllThatMatch() with no count
+            if (1 > rowCount)
+            {
+                GPAL.PublishSimpleEvent(Enums.GPALEventType.WARNING, $"WithAllThatMatch was given [{rowCount}], which matches nothing, so [1] is used. For all that match, leave the count out: WithAllThatMatch()", this, Enums.GPALObjectType.Application);
+                rowCount = 1;
+            }
+
             CurrentUOW.WithAllThatMatch = rowCount;
             return this;
         }

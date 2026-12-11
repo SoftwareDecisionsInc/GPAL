@@ -82,8 +82,9 @@ namespace GenerallyPositive.Application
         /// its own input queue, so you can keep working.
         /// </summary>
         /// <remarks>
-        /// Not a Windows virtual desktop. UIAutomation only: hardware input is turned off, so hover and right click do
-        /// not work, even while peeking. Always launches a new copy. The desktop is released when the program closes.
+        /// Not a Windows virtual desktop. The real mouse and keyboard cannot reach it, so UIAutomation and messages sent
+        /// to the program's window drive it: clicks, right clicks, hover, keys and menus work there, and a drag does
+        /// not. Always launches a new copy. The desktop is released when the program closes.
         /// When the workflow itself runs on a hidden desktop, false means that hidden desktop.
         /// </remarks>
         /// <example>

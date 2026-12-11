@@ -334,11 +334,18 @@ namespace GenerallyPositive
         /// <summary>
         /// Global value for selector matches so it's not set UOW at a time
         /// </summary>
-        /// <param name="matchCount">How many matching elements a selector acts on [int.MaxValue]</param>
+        /// <param name="matchCount">How many matching elements a selector acts on [int.MaxValue]; a count below 1 is taken as 1, with a warning</param>
         /// <returns></returns>
         [GPALSettings(Description = "Global value for selector matches so it's not set UOW at a time")]
         public static IAllowGPALSettings WithAllThatMatch(int matchCount = int.MaxValue)
         {
+            // a count below 1 would match nothing; all that match is WithAllThatMatch() with no count
+            if (1 > matchCount)
+            {
+                PublishSimpleEvent(GPALEventType.WARNING, $"WithAllThatMatch was given [{matchCount}], which matches nothing, so [1] is used. For all that match, leave the count out: WithAllThatMatch()");
+                matchCount = 1;
+            }
+
             GPALSettings.WithAllThatMatch = matchCount;
             return (IAllowGPALSettings)GPALSettings;
         }

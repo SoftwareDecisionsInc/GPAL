@@ -34,16 +34,16 @@ namespace GenerallyPositive
         internal const int DefaultSMTPPort = 465;
 
         // 0 is not set, so the default port applies. A port is 1 to 65535, so a value outside that is set to the nearest.
-        private static int Port(int value, int fallback)
+        private static int PortOrDefault(int value, int fallback)
         {
             return 0 == value ? fallback : System.Math.Min(System.Math.Max(value, 1), 65535);
         }
 
-        public int IMAPPortNum { get => imapPortNum; set => imapPortNum = Port(value, DefaultIMAPPort); }
+        public int IMAPPortNum { get => imapPortNum; set => imapPortNum = PortOrDefault(value, DefaultIMAPPort); }
         private int imapPortNum = DefaultIMAPPort;
-        public int POPPortNum { get => popPortNum; set => popPortNum = Port(value, DefaultPOPPort); }
+        public int POPPortNum { get => popPortNum; set => popPortNum = PortOrDefault(value, DefaultPOPPort); }
         private int popPortNum = DefaultPOPPort;
-        public int SMTPPortNum { get => smtpPortNum; set => smtpPortNum = Port(value, DefaultSMTPPort); }
+        public int SMTPPortNum { get => smtpPortNum; set => smtpPortNum = PortOrDefault(value, DefaultSMTPPort); }
         private int smtpPortNum = DefaultSMTPPort;
 
         // Whether a send may accept a certificate that fails validation. Off by default. See
@@ -55,7 +55,7 @@ namespace GenerallyPositive
 
         /// <summary>
         /// The address messages are sent from, as text, which is the form a settings file can hold and read back.
-        /// Round trips the display name too: "Dead Mike &lt;mike@deadmike.com&gt;" comes back as both.
+        /// Round trips the display name too: "Jane Doe &lt;jane@example.com&gt;" comes back as both.
         /// </summary>
         public string FromAddress
         {

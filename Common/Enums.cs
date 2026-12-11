@@ -571,6 +571,9 @@ namespace GenerallyPositive
             Logon,
             /// <summary>When the computer starts, before anyone logs on, with no desktop: the form runs unseen</summary>
             WindowsStart,
+            /// <summary>Once, at the date and time a form's .WithRunAt(DateTime) set; GPAL.StartedAt reads it, and
+            /// .WithRunAt(RunAt.Never) removes it</summary>
+            Scheduled,
         }
         #endregion <FormControlEnums>
         #region Credential Enums

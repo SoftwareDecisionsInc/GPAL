@@ -31,7 +31,7 @@ namespace GenerallyPositive
 
         // A value below the minimum is set to the minimum and one above the maximum to the maximum, from a file or from
         // code, and recorded in Corrected.
-        private int Bounded(string name, int value, int min, int max)
+        private int ClampSetting(string name, int value, int min, int max)
         {
             int retVal = Math.Min(Math.Max(value, min), max);
 
@@ -42,7 +42,7 @@ namespace GenerallyPositive
         }
 
         // A null string, from a file or from code, is not set, so the default applies.
-        private static string Given(string value, string fallback)
+        private static string OrDefault(string value, string fallback)
         {
             return null == value ? fallback : value;
         }
@@ -52,17 +52,17 @@ namespace GenerallyPositive
         internal const string DefaultZipExtensions = "zip, xpi, jar, vsix, nupkg";
         internal const string DefaultGzExtensions = "gz, gzip, svgz";
 
-        public int TypingDelay { get => typingDelay; internal set => typingDelay = Bounded("typingDelay", value, 0, int.MaxValue); }
+        public int TypingDelay { get => typingDelay; internal set => typingDelay = ClampSetting("typingDelay", value, 0, int.MaxValue); }
         private int typingDelay = 0;
 
-        public int MatchingPercentage { get => matchingPercentage; internal set => matchingPercentage = 0 == value ? 67 : Bounded("matchingPercentage", value, 1, 100); }
+        public int MatchingPercentage { get => matchingPercentage; internal set => matchingPercentage = 0 == value ? 67 : ClampSetting("matchingPercentage", value, 1, 100); }
         private int matchingPercentage = 67;
 
         // Node count above which the YAML alias pre-pass is skipped; 0 never skips it. See WithYamlAliasLimit.
-        public int YamlAliasLimit { get => yamlAliasLimit; internal set => yamlAliasLimit = Bounded("yamlAliasLimit", value, 0, int.MaxValue); }
+        public int YamlAliasLimit { get => yamlAliasLimit; internal set => yamlAliasLimit = ClampSetting("yamlAliasLimit", value, 0, int.MaxValue); }
         private int yamlAliasLimit = 5000;
 
-        public int DownloadTimeoutInSec { get => downloadTimeoutInSec; internal set => downloadTimeoutInSec = 0 == value ? 10 : Bounded("downloadTimeoutInSec", value, 1, int.MaxValue); }
+        public int DownloadTimeoutInSec { get => downloadTimeoutInSec; internal set => downloadTimeoutInSec = 0 == value ? 10 : ClampSetting("downloadTimeoutInSec", value, 1, int.MaxValue); }
         private int downloadTimeoutInSec = 10;
         public string Version { get; internal set; } = BuildVersion;
 
@@ -70,7 +70,7 @@ namespace GenerallyPositive
         internal static string BuildVersion => Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyFileVersionAttribute>().Version;
         public bool SimulateMouse { get; internal set; }
         public bool StopOnNotFound { get; internal set; }
-        public string ErrorPlaceholder { get => errorPlaceholder; internal set => errorPlaceholder = Given(value, DefaultErrorPlaceholder); }
+        public string ErrorPlaceholder { get => errorPlaceholder; internal set => errorPlaceholder = OrDefault(value, DefaultErrorPlaceholder); }
         private string errorPlaceholder = DefaultErrorPlaceholder;
         public bool PublishToConsole { get; internal set; } = false;
         public GPALEventType ConsoleEvents { get; set; } = GPALEventType.GPALALL;
@@ -110,8 +110,8 @@ namespace GenerallyPositive
         public bool PromptBeforeUnexpectedExit { get; internal set; }
         public bool NoFallbackRecoveryActions { get; internal set; }
         public WaitTime WaitForInMs { get; internal set; } = WaitTime.Never;
-        // How many matches to take; int.MaxValue or below 1 for all.
-        public int WithAllThatMatch { get => withAllThatMatch; internal set => withAllThatMatch = 0 < value ? value : int.MaxValue; }
+        // How many matches to take; int.MaxValue for all, and a count below 1, which would match nothing, is 1.
+        public int WithAllThatMatch { get => withAllThatMatch; internal set => withAllThatMatch = ClampSetting("withAllThatMatch", value, 1, int.MaxValue); }
         private int withAllThatMatch = int.MaxValue;    // all rows, default
         public bool TakeEventScreenshot { get; internal set; } = false; // whether to take a screenshot with each event published
         // GPAL's built-in driver download sources and browser identification, set by Initialize. Internal, so never
@@ -143,13 +143,13 @@ namespace GenerallyPositive
         internal string FirefoxUserAgentTemplate { get; set; }// = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{0}.0.0.0 Edg/{0}.0.0.0 Safari/537.36";
 
         // An empty or blank folder is not set, so the default applies.
-        public string TempProfileDirectory { get => tempProfileDirectory; internal set => tempProfileDirectory = Given(true == string.IsNullOrWhiteSpace(value) ? null : value, DefaultTempProfileDirectory); }
+        public string TempProfileDirectory { get => tempProfileDirectory; internal set => tempProfileDirectory = OrDefault(true == string.IsNullOrWhiteSpace(value) ? null : value, DefaultTempProfileDirectory); }
         private string tempProfileDirectory = DefaultTempProfileDirectory;
         // SaveTo writes a destination with one of these extensions as a zip, or as a gz. Reading needs no list: a file
         // in a path opens by what it holds, whatever its name
-        public string ZipExtensions { get => zipExtensions; internal set => zipExtensions = Given(value, DefaultZipExtensions); }
+        public string ZipExtensions { get => zipExtensions; internal set => zipExtensions = OrDefault(value, DefaultZipExtensions); }
         private string zipExtensions = DefaultZipExtensions;
-        public string GzExtensions { get => gzExtensions; internal set => gzExtensions = Given(value, DefaultGzExtensions); }
+        public string GzExtensions { get => gzExtensions; internal set => gzExtensions = OrDefault(value, DefaultGzExtensions); }
         private string gzExtensions = DefaultGzExtensions;
         #region template files
         // 147

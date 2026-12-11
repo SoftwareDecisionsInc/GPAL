@@ -62,14 +62,35 @@ namespace GenerallyPositive
 
         public static IGPALYouTube YouTube { [Component(Description = "Upload videos to YouTube, manage playlists and search", Submenu = "Google")] get => new Browser.GPALYouTube(); }
 
-        // OCR provider registration, off until the GenerallyPositive.OCR package ships. It registers the same way
-        // GPAL.Image does.
-        //private static Func<OCRInterfaces.IGPALOCR> _ocrFactory;
-        //[Action(Description = "Register the OCR provider from the GenerallyPositive.OCR package")]
-        //public static void RegisterOCR(Func<OCRInterfaces.IGPALOCR> factory) => _ocrFactory = factory;
-        //public static OCRInterfaces.IGPALOCR OCR { [Component(Description = "Read text from an image, once an OCR provider is registered", Submenu = "System")] get => _ocrFactory != null
-        //    ? _ocrFactory()
-        //    : throw new InvalidOperationException("OCR provider not registered. Add the GenerallyPositive.OCR NuGet and call GPAL.RegisterOCR(() => new GPALOCR())."); }
+        // OCR reader from the GPAL.OCR package, keeping Tesseract out of core. Without it, GPAL.OCR reads nothing and
+        // publishes why.
+        internal static IOCRReader OCRReader { get; private set; }
+
+        [Action(Description = "Register the OCR reader from the GPAL.OCR package, which GPAL.OCR needs")]
+        public static void RegisterOCRReader(IOCRReader ocrReader) => OCRReader = ocrReader;
+
+        /// <summary>
+        /// Reads text from a picture file, a picture, an element or a part of the screen. Needs the GPAL.OCR
+        /// package, registered once at startup with GPALOCR.Register().
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// string text = null;
+        /// GPAL.OCR
+        ///     .WithInput((GPALFile)@"C:\scans\letter.png")
+        ///     .SaveTo(ref text);
+        /// </code>
+        /// </example>
+        /// <returns>Fluent interface to name what to read</returns>
+        public static OCRInterfaces.IAllowOCRInput OCR
+        {
+            [Component(Description = "Read text from a picture, an element or the screen", Submenu = "System")]
+            get
+            {
+                GPALOCRReader ocr = new GPALOCRReader();
+                return (OCRInterfaces.IAllowOCRInput)ocr;
+            }
+        }
 
         // Image matcher from the GPAL.Image package, keeping OpenCV out of core. Without it, an image selector finds
         // nothing and publishes why.
@@ -83,6 +104,13 @@ namespace GenerallyPositive
 
         [Action(Description = "Register the QR code reader from the GPAL.Image package, which WithOtpQRCode needs")]
         public static void RegisterQRCodeReader(IQRCodeReader qrCodeReader) => QRCodeReader = qrCodeReader;
+
+        // PDF reader from the GPAL.PDF package, keeping PDFium out of core. Without it, GPAL.PDF reads nothing and
+        // publishes why.
+        internal static IPDFReader PDFReader { get; private set; }
+
+        [Action(Description = "Register the PDF reader from the GPAL.PDF package, which GPAL.PDF needs")]
+        public static void RegisterPDFReader(IPDFReader pdfReader) => PDFReader = pdfReader;
 
         internal static ImageHelper imageHelper;
         public static IImageHelper ImageHelper
@@ -172,7 +200,7 @@ namespace GenerallyPositive
         /// <code>
         ///     GPAL.Network.Certificate
         ///         .WithHost("www.example.com")
-        ///         .Check(out CertificateResult certificate);
+        ///         .CheckCertificate(out CertificateResult certificate);
         ///
         ///     GPAL.Network.SFtp
         ///         .WithHost("files.example.com")
@@ -230,7 +258,8 @@ namespace GenerallyPositive
         }
         /// <summary>
         /// What started this run of the program: RunAt.Logon or RunAt.WindowsStart when Windows started it through a
-        /// form's WithRunAt, and RunAt.Never when it was started any other way.
+        /// form's WithRunAt(RunAt), RunAt.Scheduled when it started it at the date and time of a form's WithRunAt(DateTime),
+        /// and RunAt.Never when it was started any other way.
         /// </summary>
         /// <example>
         /// <code>
@@ -242,7 +271,7 @@ namespace GenerallyPositive
         /// </example>
         public static Enums.RunAt StartedAt
         {
-            [Data(Description = "What started this run: RunAt.Logon or RunAt.WindowsStart when Windows did through WithRunAt, RunAt.Never otherwise")]
+            [Data(Description = "What started this run: RunAt.Logon, RunAt.WindowsStart or RunAt.Scheduled when Windows did through WithRunAt, RunAt.Never otherwise")]
             get
             {
                 return GPALStartup.StartedAt;
@@ -378,6 +407,28 @@ namespace GenerallyPositive
             {
                 GPALClipboard clipboard = new GPALClipboard();
                 return (IAllowClipboardInput)clipboard;
+            }
+        }
+        /// <summary>
+        /// A PDF file: its text, its tables and its pages as pictures. Needs the GPAL.PDF package, registered once
+        /// at startup with GPALPDF.Register().
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// IGPALGrid&lt;string&gt; rows = null;
+        /// GPAL.PDF
+        ///     .WithInput((GPALFile)@"C:\downloads\statement.pdf")
+        ///     .SaveTo(ref rows);
+        /// </code>
+        /// </example>
+        /// <returns>Fluent interface to name the PDF</returns>
+        public static IAllowPDFInput PDF
+        {
+            [Component(Description = "Read a PDF's text and tables, and draw its pages as pictures", Submenu = "Data")]
+            get
+            {
+                GPALPDFReader pdf = new GPALPDFReader();
+                return (IAllowPDFInput)pdf;
             }
         }
         public static IAllowDatabaseSettings Database

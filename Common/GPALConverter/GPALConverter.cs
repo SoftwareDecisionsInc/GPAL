@@ -558,7 +558,9 @@ namespace GenerallyPositive
                             || ConverterSettings.InputFirstLineIsColumnHeaders;
 
                     // Headers are never repeated when appending to a file that has content; a missing or empty file
-                    // gets the header as a saved one does
+                    // gets the header as a saved one does. A workbook added to decides by sheet, so a sheet it does not
+                    // have yet gets the header wanted here
+                    bool headerWanted = ConverterSettings.FirstLineIsColumnHeaders;
                     if (true == appendingToContent)
                         ConverterSettings.FirstLineIsColumnHeaders = false;
 
@@ -838,10 +840,8 @@ namespace GenerallyPositive
 
                                 ConverterSettings.OutputData = JsonConvert.SerializeObject(cleanObject, settings);
 
-                                if (appendToFile)
-                                    File.AppendAllText(filename, ConverterSettings.OutputData);
-                                else
-                                    File.WriteAllText(filename, ConverterSettings.OutputData);
+                                // added to a file with content, the file stays one json list of its rows and these
+                                WriteJsonFile(filename, appendingToContent);
                             }
                             else
                                 GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"No input data to write to [{filename}]", this, GPALObjectType.Converter);
@@ -862,14 +862,19 @@ namespace GenerallyPositive
                             IGPALGrid<string> sheetGrid = dataIdx < ConverterSettings.InputGrid.Count ? ConverterSettings.InputGrid[dataIdx] : null;
                             bool sheetHeaderLines = inputHasHeaderLine;
                             IGPALGrid<string> outputColumnGrid = new GPALGrid<string>();
+                            // added to, the header is the one a new sheet would take: the workbook writes it only on a sheet
+                            // that starts empty, and none above the rows added to a sheet that has rows
+                            ConverterSettings.FirstLineIsColumnHeaders = headerWanted;
                             // the input's header line is the header unless the output turns it off, as for a csv output
                             bool sheetHeaderOn = true == ConverterSettings.FirstLineIsColumnHeaders
-                                || (false == outputHeaderGiven && false == appendingToContent && true == inputHasHeaderLine);
+                                || (false == outputHeaderGiven && true == inputHasHeaderLine);
 
                             if (true == rowsFromDictionary)
                             {
                                 ConverterHelper.ConvertInputDictionaryToDelimitedAndGrid(ConverterSettings, out sheetGrid, ConverterSettings.InDataFormat[inputIdx]);
-                                sheetHeaderLines = ConverterSettings.FirstLineIsColumnHeaders;
+                                // the grid starts with a row of names only when its records name columns; value
+                                // lists, such as the rows of a List<List<string>>, have none, so no row is passed over
+                                sheetHeaderLines = ConverterSettings.GridHasNamesRow;
                                 sheetHeaderOn = ConverterSettings.FirstLineIsColumnHeaders;
                             }
                             else if (null != outputColumnNames)
@@ -883,7 +888,9 @@ namespace GenerallyPositive
                                         columnNamesPerSheet: outputColumnGrid,
                                         sheetNames: ConverterSettings.ExcelSheetNames[dataIdx],
                                         gridHasHeaderLines: sheetHeaderLines,
-                                        writeHeaders: sheetHeaderOn
+                                        writeHeaders: sheetHeaderOn,
+                                        // added to a workbook with content, its sheets keep their rows and get these below
+                                        addingToContent: appendingToContent
                                     );
                             else
                                 GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"No input data to write to [{filename}]", this, GPALObjectType.Converter);

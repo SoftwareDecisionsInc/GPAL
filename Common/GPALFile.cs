@@ -230,15 +230,17 @@ namespace GenerallyPositive
 
                 // With a browser, it gets the file: fetched in the page, or downloaded in a tab. Without one, a plain
                 // request.
-                // A failed fetch leaves whatever an earlier one put at the same path, which would read as this one's
-                // file, so it is removed. A copy still current counts as fetched and stays.
-                if (null != browser && false == FileHelper.FetchOrDownloadInTab(fileName, localPath, browser) && true == File.Exists(localPath))
+                // Either way, a failed fetch leaves whatever an earlier one put at the same path, which would read as
+                // this one's file, so it is removed. A copy still current counts as fetched and stays.
+                bool arrived = null != browser
+                    ? FileHelper.FetchOrDownloadInTab(fileName, localPath, browser)
+                    : FileHelper.DownloadToFile(localPath, fileName);
+
+                if (false == arrived && true == File.Exists(localPath))
                 {
                     File.Delete(localPath);
                     GPAL.PublishSimpleEvent(Enums.GPALEventType.WARNING, $"[{fileName}] did not arrive, so the copy an earlier fetch left at [{localPath}] was removed rather than used", this, Enums.GPALObjectType.GPALFile);
                 }
-                else if (null == browser)
-                    FileHelper.DownloadToFile(localPath, fileName);
 
                 fileName = null == inside ? localPath : localPath + Path.DirectorySeparatorChar + inside;
             }

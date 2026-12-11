@@ -114,7 +114,8 @@ namespace GenerallyPositive.Browser
                    foreach (GPALElement elem in elems)
                    {
                         string type = elem.GetAttribute("type");
-                        string abbreviatedText = useText[0] + "..." + useText[useText.Length - 1];
+                        // empty text clears the input, so there is nothing to shorten
+                        string abbreviatedText = true == string.IsNullOrEmpty(useText) ? "" : useText[0] + "..." + useText[useText.Length - 1];
 
                         if (null == type || false == type.Equals("password"))
                             GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{writeMode}] text [{abbreviatedText}] in element [{elem.TagName}][{selector.Name}]", browser, GPALObjectType.Browser);

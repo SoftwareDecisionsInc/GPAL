@@ -293,10 +293,11 @@ namespace GenerallyPositive.GPALForm
         /// <item>RunAt.WindowsStart: when the computer starts, 30 seconds later, before anyone logs on. There is no
         /// desktop, so the form runs unseen and nothing shows on screen; send alerts with GPAL.Mail or GPAL.Notify.
         /// Setting it needs the program run as administrator once.</item>
-        /// <item>RunAt.Never: removes the task.</item>
+        /// <item>RunAt.Never: removes the task, and the one WithRunAt(DateTime) set.</item>
         /// </list>
         /// GPAL.StartedAt says which started this run. The task starts the program with an argument, --gpal-logon or
-        /// --gpal-windows-start, which a program reading its own arguments should pass over.
+        /// --gpal-windows-start, which a program reading its own arguments should pass over. To start the program once at
+        /// a date and time, use WithRunAt(DateTime).
         /// </summary>
         /// <example>
         /// <code>
@@ -312,6 +313,35 @@ namespace GenerallyPositive.GPALForm
         public IAllowFormSettingsAndActions WithRunAt(RunAt runAt)
         {
             GPALStartup.Register(runAt, this);
+
+            return this;
+        }
+        /// <summary>
+        /// Has Windows start the program once, at the date and time given, through a Task Scheduler task named "GPAL", the
+        /// program's name and the user's, then "Scheduled". It runs on the user's desktop while the user is logged on, and
+        /// a start missed because the computer was off or asleep runs as soon as Windows can after. Setting it again moves
+        /// it to the new time, so a program can set its next run each time it runs; one already set for that time is left
+        /// alone, so a whole time such as 8 in the morning is best; a time already past sets nothing and warns. A time given
+        /// in UTC is taken to this computer's time. It is separate from the task WithRunAt(RunAt) sets, so a program can
+        /// start at logon too, and then a run this task starts while the logon copy is still open is a second copy;
+        /// GPAL.StartedAt tells them apart. WithRunAt(RunAt.Never) removes both.
+        /// <br/><br/>
+        /// GPAL.StartedAt is RunAt.Scheduled when this task started the run. The task starts the program with the argument
+        /// --gpal-scheduled, which a program reading its own arguments should pass over.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// GPAL.Form
+        ///     .WithTitle("CertWatcher")
+        ///     .WithRunAt(DateTime.Today.AddDays(30).AddHours(8))
+        ///     .ShowDialog();
+        /// </code>
+        /// </example>
+        /// <param name="at">When, in this computer's time; a UTC time is taken to this computer's</param>
+        /// <returns>Fluent interface for defining your GPAL form</returns>
+        public IAllowFormSettingsAndActions WithRunAt(DateTime at)
+        {
+            GPALStartup.RegisterAt(at, this);
 
             return this;
         }

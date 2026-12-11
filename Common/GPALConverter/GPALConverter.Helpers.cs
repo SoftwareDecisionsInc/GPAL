@@ -118,6 +118,115 @@ namespace GenerallyPositive
                 File.WriteAllText(filename, ConverterSettings.OutputData);
         }
         /// <summary>
+        /// Writes the JSON in OutputData to the file. Added to a file that has content, the file holds one list: the rows
+        /// already in it and the rows added, as YAML is added to. A list gives its items as rows; an object or a value
+        /// gives itself as one row, and a file of only white space or a null gives none. Each row keeps the text it was
+        /// written in, so its numbers, dates and comments stay as they were; a comment before or after the file's
+        /// list is not kept.
+        /// A file that cannot be read or added to is left as it was, with an exception event.
+        /// </summary>
+        /// <param name="filename">The JSON file</param>
+        /// <param name="addingToContent">True when the conversion adds to a file that has content</param>
+        private void WriteJsonFile(string filename, bool addingToContent)
+        {
+            bool written = true;
+
+            if (true == addingToContent)
+            {
+                try
+                {
+                    // where a line and position the json reader gives falls in the text; a line ends at \r\n, \r or \n,
+                    // as the reader counts lines
+                    int IndexAt(string json, int line, int position)
+                    {
+                        int lineStart = 0;
+                        for (int at = 0, lines = 1; at < json.Length && lines < line; at++)
+                            if ('\n' == json[at] || ('\r' == json[at] && (at + 1 == json.Length || '\n' != json[at + 1])))
+                            {
+                                lines++;
+                                lineStart = at + 1;
+                            }
+                        return lineStart + position;
+                    }
+
+                    // the rows of a json text as the text they were written in: a list's items, or the root itself.
+                    // The reader checks the text is one json text and finds where its root ends; nothing is written
+                    // from what it parsed, so no number or date is changed
+                    List<string> RowsOf(string json)
+                    {
+                        List<string> rows = new List<string>();
+                        int start = 0;
+                        bool beforeRoot = true;
+
+                        // the root starts after white space and comments; no string comes before it to hold either
+                        while (true == beforeRoot && start < json.Length)
+                            if (true == char.IsWhiteSpace(json[start]))
+                                start++;
+                            else if (0 == string.CompareOrdinal(json, start, "//", 0, 2))
+                                start = json.IndexOfAny(new[] { '\r', '\n' }, start) < 0 ? json.Length : json.IndexOfAny(new[] { '\r', '\n' }, start);
+                            else if (0 == string.CompareOrdinal(json, start, "/*", 0, 2))
+                                start = json.IndexOf("*/", start + 2, StringComparison.Ordinal) < 0 ? json.Length : json.IndexOf("*/", start + 2, StringComparison.Ordinal) + 2;
+                            else
+                                beforeRoot = false;
+
+                        // only white space gives no rows; anything else is for the reader to read, so a file of only
+                        // comments, or one the scan read past, is refused rather than taken as empty
+                        if (false == string.IsNullOrWhiteSpace(json))
+                            using (Newtonsoft.Json.JsonTextReader reader = new Newtonsoft.Json.JsonTextReader(new StringReader(json)) { DateParseHandling = Newtonsoft.Json.DateParseHandling.None })
+                            {
+                                while (true == reader.Read() && Newtonsoft.Json.JsonToken.Comment == reader.TokenType)
+                                { }
+                                Newtonsoft.Json.Linq.JToken root = Newtonsoft.Json.Linq.JToken.ReadFrom(reader);
+                                int end = IndexAt(json, reader.LineNumber, reader.LinePosition);
+                                string rootText = end <= json.Length && start < end ? json.Substring(start, end - start) : string.Empty;
+
+                                // nothing but white space and comments may follow the root, as a file of two lists side by
+                                // side is not one json text
+                                while (true == reader.Read())
+                                    if (Newtonsoft.Json.JsonToken.Comment != reader.TokenType)
+                                        throw new Newtonsoft.Json.JsonReaderException($"[{filename}] holds more than one json text");
+
+                                // a list or an object found anywhere but where the reader read it is not added to
+                                if ((root is Newtonsoft.Json.Linq.JArray && false == (rootText.StartsWith("[") && rootText.EndsWith("]")))
+                                    || (root is Newtonsoft.Json.Linq.JObject && false == (rootText.StartsWith("{") && rootText.EndsWith("}")))
+                                    || 0 == rootText.Length)
+                                    throw new Newtonsoft.Json.JsonReaderException($"[{filename}] could not be read as one json text");
+
+                                if (root is Newtonsoft.Json.Linq.JArray list)
+                                {
+                                    if (true == list.Children().Any(item => Newtonsoft.Json.Linq.JTokenType.Comment != item.Type))
+                                        rows.Add(rootText.Substring(1, rootText.Length - 2).Trim());
+                                }
+                                else if (Newtonsoft.Json.Linq.JTokenType.Null != root.Type)
+                                    rows.Add(rootText);
+                            }
+                        return rows;
+                    }
+
+                    List<string> parts = RowsOf(File.ReadAllText(filename)).Concat(RowsOf(ConverterSettings.OutputData)).ToList();
+                    System.Text.StringBuilder all = new System.Text.StringBuilder("[");
+
+                    for (int at = 0; at < parts.Count; at++)
+                    {
+                        all.Append(Environment.NewLine).Append("  ").Append(parts[at]);
+                        // a comma after a line comment would be in the comment, so it goes on a line of its own
+                        if (at + 1 < parts.Count)
+                            all.Append(parts[at].Split('\n').Last().Contains("//") ? Environment.NewLine + "," : ",");
+                    }
+                    all.Append(0 < parts.Count ? Environment.NewLine + "]" : "]");
+                    ConverterSettings.OutputData = all.ToString();
+                }
+                catch (Exception ex)
+                {
+                    written = false;
+                    GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Nothing is added to [{filename}]", this, GPALObjectType.Converter, ex);
+                }
+            }
+
+            if (true == written)
+                File.WriteAllText(filename, ConverterSettings.OutputData);
+        }
+        /// <summary>
         /// Recursively flattens a dictionary or list (e.g. parsed JSON/YAML) into a list of "path=value" strings,
         /// using dot-separated keys and "[index]" segments to represent nesting.
         /// </summary>

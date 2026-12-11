@@ -516,8 +516,8 @@ namespace GenerallyPositive
         /// <returns>Fluent interface to continue configuring the email envelope and actions.</returns>
         public IAllowEmailEnvelopeAndActions WithName(string name)
         {
-            // Name the address added just before this call (from, to, cc or bcc), as an alternative to "Dead Mike
-            // <mike@x.com>".
+            // Name the address added just before this call (from, to, cc or bcc), as an alternative to "Jane Doe
+            // <jane@example.com>".
             if (null == lastAddress)
                 GPAL.PublishSimpleEvent(Enums.GPALEventType.WARNING, $"No address to put the name [{name}] on. Name an address after adding it", this, Enums.GPALObjectType.Other);
             else

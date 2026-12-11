@@ -537,7 +537,7 @@ namespace GenerallyPositive.Browser
 
                     // Start the DesktopGuard process before switching; it outlives this process, which every other
                     // way back depends on.
-                    Process guard = DesktopGuard.Start(0 < forMsEach ? forMsEach * walk.Count : 0);
+                    Process guard = DesktopGuard.Start(forMsEach, walk.Count);
 
                     // Foreground thread, so an exiting process waits for the screen to switch back.
                     Thread viewer = new Thread(() =>

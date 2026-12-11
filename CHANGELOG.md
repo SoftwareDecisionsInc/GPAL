@@ -1,6 +1,6 @@
 # Changelog
 
-Every release of GPAL and GPAL.Image, newest first. GPAL.Image is released only when its own code changes.
+Every release of GPAL, GPAL.Image, GPAL.OCR and GPAL.PDF, newest first. GPAL.Image, GPAL.OCR and GPAL.PDF are released only when their own code changes.
 
 ## 2.0 (planned)
 
@@ -10,6 +10,49 @@ Changes that would break a working program wait for 2.0. Everything below still 
 - BrowserHelper.KillAllRunningProcesses(bool, IBrowser) is removed; call KillAllRunningProcesses(IBrowser)
 - WithServiceAccountKey(GoogleServiceAccountKey) is removed and GoogleServiceAccountKey is internal; pass the key file
 - ScrollElementVertical and ScrollElementHorizontal are removed; call ScrollVertical and ScrollHorizontal
+- Check() on GPAL.Network.Certificate, Ping and Port is removed; call CheckCertificate(), Ping() and CheckPort()
+
+## 1.3.0
+
+### GPAL
+
+#### Added
+
+- GPAL.OCR reads text from a picture file, every page of a tif, a picture, a browser or application element, or a part of the screen, into a table, text or a text file; it needs the GPAL.OCR package
+- GPAL.PDF reads a PDF's text into a table or text, and draws its pages as pictures or picture files, ready for GPAL.OCR; it needs the GPAL.PDF package
+- WithRunAt(DateTime) has Windows start a form program once at a date and time, catching up after a start missed while the computer was off; GPAL.StartedAt says RunAt.Scheduled, and WithRunAt(RunAt.Never) removes it
+
+#### Changed
+
+- WithAllThatMatch with a count below 1 acts on one match and warns; WithAllThatMatch() with no count acts on every match
+- Saving value lists to an xlsx file with a header asked writes the first row as a plain row, not a bold header
+- Check() on GPAL.Network.Certificate, Ping and Port is renamed CheckCertificate(), Ping() and CheckPort(); Check() still works and warns until 2.0
+- A peek gives the screen back sooner when its program stops responding
+
+#### Fixed
+
+- WaitFor(selector) waits for the selector as long as the unit of work's wait or the WithWaitFor setting, and up to three seconds when neither is set
+- Filling a browser field with empty text clears it
+- A browser download of a picture or plain text file that the browser shows in the tab saves the file
+- A downloaded file is downloaded in full when the file at its path came from another url
+- A failed download of a url leaves no earlier file at its path, with or without a browser
+- Appending to a JSON file adds the rows to the list the file holds, keeping its text as written; a file that is not JSON is left as it is
+- Appending to an xlsx file adds the rows below those on the matching sheet without repeating the header; a file that cannot be opened is left as it is
+- Saving to an xlsx file with the header off writes every column, where columns past the names were dropped
+- Saving a grid read from a page or an application keeps its first row
+- ScrollWindowVerticalTo and ScrollWindowHorizontalTo work on OttoMagic
+
+### GPAL.OCR
+
+#### Added
+
+- First release: reads text with Tesseract for GPAL.OCR, English included; register it once at startup with GPALOCR.Register()
+
+### GPAL.PDF
+
+#### Added
+
+- First release: reads PDFs with PDFium for GPAL.PDF; register it once at startup with GPALPDF.Register()
 
 ## 1.2.0
 

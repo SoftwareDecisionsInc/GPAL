@@ -318,7 +318,7 @@ namespace GenerallyPositive
         /// <param name="host">The server, for the message</param>
         /// <param name="protocol">SFTP or SSH, for the message</param>
         /// <param name="owner">The GPAL object the event is published for</param>
-        internal void Watch(BaseClient client, string host, string protocol, object owner)
+        internal void VerifyHostKey(BaseClient client, string host, string protocol, object owner)
         {
             Offered = null;
             Refused = false;
@@ -336,14 +336,14 @@ namespace GenerallyPositive
                 else
                 {
                     // ssh-keygen shows SHA256:<base64 without padding>; the prefix and padding are left off both sides
-                    e.CanTrust = string.Equals(Bare(Expected), Bare(Offered), StringComparison.Ordinal);
+                    e.CanTrust = string.Equals(NormalizeFingerprint(Expected), NormalizeFingerprint(Offered), StringComparison.Ordinal);
                     Refused = false == e.CanTrust;
                 }
             };
         }
 
         /// <summary>A fingerprint without its SHA256: prefix and base64 padding</summary>
-        private static string Bare(string fingerprint)
+        private static string NormalizeFingerprint(string fingerprint)
         {
             string retVal = fingerprint.Trim();
 
@@ -401,17 +401,17 @@ namespace GenerallyPositive
         }
 
         /// <summary>Connects and signs in; records the failure and answers false when it cannot</summary>
-        protected abstract bool Open();
+        protected abstract bool OpenConnection();
         /// <summary>Disconnects</summary>
-        protected abstract void Shut();
+        protected abstract void CloseConnection();
         /// <summary>The files, not folders, in a folder on the server; an empty folder name is the starting folder</summary>
         protected abstract List<RemoteFile> FilesIn(string folder);
         /// <summary>Copies one file from the server, replacing a local file of the same name</summary>
-        protected abstract void Get(string remotePath, string localPath);
+        protected abstract void DownloadFile(string remotePath, string localPath);
         /// <summary>Copies one file to the server, replacing a file there of the same name</summary>
-        protected abstract void Put(string localPath, string remotePath);
+        protected abstract void UploadFile(string localPath, string remotePath);
         /// <summary>Deletes one file on the server</summary>
-        protected abstract void Remove(string remotePath);
+        protected abstract void DeleteRemoteFile(string remotePath);
 
         // creates the local folder when it is not there; the exception when it cannot be, otherwise null
         private static Exception FolderFailure(string folder, out Exception failure)
@@ -437,7 +437,7 @@ namespace GenerallyPositive
         private string FolderName => true == string.IsNullOrEmpty(remoteDirectory) ? "the starting folder" : remoteDirectory;
 
         // the files whose names match the pattern, * any run of characters and ? any one, ignoring case
-        private List<RemoteFile> Matching(List<RemoteFile> files)
+        private List<RemoteFile> MatchingPattern(List<RemoteFile> files)
         {
             List<RemoteFile> retVal = files;
 
@@ -468,11 +468,11 @@ namespace GenerallyPositive
                 Failed(NetworkFailure.Configuration, $"No local folder to download into over [{ProtocolName}]", null);
             else if (null != FolderFailure(folder, out Exception folderFailure))
                 Failed(NetworkFailure.Configuration, $"The local folder [{folder}] for [{ProtocolName}] could not be created", folderFailure);
-            else if (true == HasHost() && true == Open())
+            else if (true == HasHost() && true == OpenConnection())
             {
                 try
                 {
-                    foreach (RemoteFile file in Matching(FilesIn(remoteDirectory)))
+                    foreach (RemoteFile file in MatchingPattern(FilesIn(remoteDirectory)))
                     {
                         // the name only, so a name the server sends with a path in it cannot write outside the folder
                         string localPath = Path.Combine(folder, Path.GetFileName(file.Name.Replace('/', '\\')));
@@ -482,7 +482,7 @@ namespace GenerallyPositive
                         try
                         {
                             // into a part file first, so a failed transfer leaves an existing file of that name as it was
-                            Get(file.FullName, partPath);
+                            DownloadFile(file.FullName, partPath);
 
                             // one step, so a failure leaves either the old file or the new one, never neither
                             if (true == File.Exists(localPath))
@@ -493,7 +493,7 @@ namespace GenerallyPositive
                             downloaded++;
 
                             if (true == deleteAfterDownload)
-                                Remove(file.FullName);
+                                DeleteRemoteFile(file.FullName);
                         }
                         catch (Exception ex)
                         {
@@ -519,7 +519,7 @@ namespace GenerallyPositive
                 }
                 finally
                 {
-                    Shut();
+                    CloseConnection();
                 }
             }
 
@@ -540,7 +540,7 @@ namespace GenerallyPositive
 
             if (0 == (files?.Filenames.Count ?? 0))
                 Failed(NetworkFailure.Configuration, $"No files to upload over [{ProtocolName}]", null);
-            else if (true == HasHost() && true == Open())
+            else if (true == HasHost() && true == OpenConnection())
             {
                 try
                 {
@@ -550,7 +550,7 @@ namespace GenerallyPositive
                         else
                             try
                             {
-                                Put(localPath, RemotePath(Path.GetFileName(localPath)));
+                                UploadFile(localPath, RemotePath(Path.GetFileName(localPath)));
                                 uploaded++;
                             }
                             catch (Exception ex)
@@ -562,7 +562,7 @@ namespace GenerallyPositive
                 }
                 finally
                 {
-                    Shut();
+                    CloseConnection();
                 }
             }
 
@@ -579,11 +579,11 @@ namespace GenerallyPositive
             remoteFiles = new List<RemoteFile>();
             LastError = null;
 
-            if (true == HasHost() && true == Open())
+            if (true == HasHost() && true == OpenConnection())
             {
                 try
                 {
-                    remoteFiles = Matching(FilesIn(remoteDirectory));
+                    remoteFiles = MatchingPattern(FilesIn(remoteDirectory));
 
                     GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Listed [{remoteFiles.Count}] file(s) over [{ProtocolName}] in [{FolderName}] on [{Host}].", this, GPALObjectType.Other);
                 }
@@ -593,7 +593,7 @@ namespace GenerallyPositive
                 }
                 finally
                 {
-                    Shut();
+                    CloseConnection();
                 }
             }
 
@@ -611,11 +611,11 @@ namespace GenerallyPositive
 
             if (true == string.IsNullOrEmpty(remoteName))
                 Failed(NetworkFailure.Configuration, $"No file named to delete over [{ProtocolName}]", null);
-            else if (true == HasHost() && true == Open())
+            else if (true == HasHost() && true == OpenConnection())
             {
                 try
                 {
-                    Remove(RemotePath(remoteName));
+                    DeleteRemoteFile(RemotePath(remoteName));
 
                     GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Deleted [{RemotePath(remoteName)}] on [{Host}] over [{ProtocolName}].", this, GPALObjectType.Other);
                 }
@@ -625,7 +625,7 @@ namespace GenerallyPositive
                 }
                 finally
                 {
-                    Shut();
+                    CloseConnection();
                 }
             }
 
@@ -695,7 +695,7 @@ namespace GenerallyPositive
         }
 
         /// <summary>Connects and signs in; records the failure and answers false when it cannot</summary>
-        protected override bool Open()
+        protected override bool OpenConnection()
         {
             bool retVal = false;
 
@@ -706,7 +706,7 @@ namespace GenerallyPositive
                 try
                 {
                     client = new SftpClient(connection);
-                    keys.Watch(client, Host, ProtocolName, this);
+                    keys.VerifyHostKey(client, Host, ProtocolName, this);
                     client.Connect();
                     retVal = true;
                 }
@@ -724,12 +724,12 @@ namespace GenerallyPositive
             }
 
             if (false == retVal)
-                Shut();
+                CloseConnection();
 
             return retVal;
         }
         /// <summary>Disconnects</summary>
-        protected override void Shut()
+        protected override void CloseConnection()
         {
             client?.Dispose();
             client = null;
@@ -744,19 +744,19 @@ namespace GenerallyPositive
                 .ToList();
         }
         /// <summary>Copies one file from the server</summary>
-        protected override void Get(string remotePath, string localPath)
+        protected override void DownloadFile(string remotePath, string localPath)
         {
             using (FileStream local = File.Create(localPath))
                 client.DownloadFile(remotePath, local);
         }
         /// <summary>Copies one file to the server</summary>
-        protected override void Put(string localPath, string remotePath)
+        protected override void UploadFile(string localPath, string remotePath)
         {
             using (FileStream local = File.OpenRead(localPath))
                 client.UploadFile(local, remotePath, true);
         }
         /// <summary>Deletes one file on the server</summary>
-        protected override void Remove(string remotePath)
+        protected override void DeleteRemoteFile(string remotePath)
         {
             client.DeleteFile(remotePath);
         }
@@ -798,7 +798,7 @@ namespace GenerallyPositive
         }
 
         /// <summary>Connects and signs in; records the failure and answers false when it cannot</summary>
-        protected override bool Open()
+        protected override bool OpenConnection()
         {
             bool retVal = false;
 
@@ -836,12 +836,12 @@ namespace GenerallyPositive
             }
 
             if (false == retVal)
-                Shut();
+                CloseConnection();
 
             return retVal;
         }
         /// <summary>Disconnects</summary>
-        protected override void Shut()
+        protected override void CloseConnection()
         {
             client?.Dispose();
             client = null;
@@ -855,19 +855,19 @@ namespace GenerallyPositive
                 .ToList();
         }
         /// <summary>Copies one file from the server</summary>
-        protected override void Get(string remotePath, string localPath)
+        protected override void DownloadFile(string remotePath, string localPath)
         {
             if (FtpStatus.Failed == client.DownloadFile(localPath, remotePath, FtpLocalExists.Overwrite))
                 throw new IOException($"The server did not send [{remotePath}]");
         }
         /// <summary>Copies one file to the server</summary>
-        protected override void Put(string localPath, string remotePath)
+        protected override void UploadFile(string localPath, string remotePath)
         {
             if (FtpStatus.Failed == client.UploadFile(localPath, remotePath, FtpRemoteExists.Overwrite))
                 throw new IOException($"The server did not take [{remotePath}]");
         }
         /// <summary>Deletes one file on the server</summary>
-        protected override void Remove(string remotePath)
+        protected override void DeleteRemoteFile(string remotePath)
         {
             client.DeleteFile(remotePath);
         }
@@ -1068,7 +1068,7 @@ namespace GenerallyPositive
                     try
                     {
                         client = new SshClient(connection);
-                        keys.Watch(client, Host, ProtocolName, this);
+                        keys.VerifyHostKey(client, Host, ProtocolName, this);
                         client.Connect();
 
                         using (SshCommand ran = client.RunCommand(command))

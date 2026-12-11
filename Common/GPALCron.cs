@@ -31,7 +31,7 @@ namespace GenerallyPositive
     /// </summary>
     internal class GPALCron
     {
-        /// <summary>How far ahead Next looks before deciding a cron names no time, enough for a 29 February</summary>
+        /// <summary>How far ahead NextRunAfter looks before deciding a cron names no time, enough for a 29 February</summary>
         private const int DAYS_AHEAD = 366 * 5;
 
         private static readonly string[] monthNames = { null, "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" };
@@ -59,18 +59,18 @@ namespace GenerallyPositive
         /// <param name="expression">The cron, five fields or one of the @ names</param>
         internal GPALCron(string expression)
         {
-            string text = Expand(expression?.Trim() ?? string.Empty);
+            string text = ExpandAtName(expression?.Trim() ?? string.Empty);
             string[] fields = text.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
 
             if (5 != fields.Length)
                 Error = $"Cron [{expression}] has [{fields.Length}] fields; a cron has five: minute, hour, day of the month, month and day of the week";
             else
             {
-                Error = Field(fields[0], minutes, 0, 59, null, "minute")
-                     ?? Field(fields[1], hours, 0, 23, null, "hour")
-                     ?? Field(fields[2], days, 1, 31, null, "day of the month")
-                     ?? Field(fields[3], months, 1, 12, monthNames, "month")
-                     ?? Field(fields[4], weekdays, 0, 7, dayNames, "day of the week");
+                Error = ParseField(fields[0], minutes, 0, 59, null, "minute")
+                     ?? ParseField(fields[1], hours, 0, 23, null, "hour")
+                     ?? ParseField(fields[2], days, 1, 31, null, "day of the month")
+                     ?? ParseField(fields[3], months, 1, 12, monthNames, "month")
+                     ?? ParseField(fields[4], weekdays, 0, 7, dayNames, "day of the week");
 
                 weekdays[0] = weekdays[0] || weekdays[7];
                 starredDay = true == IsStar(fields[2]) || true == IsStar(fields[4]);
@@ -86,7 +86,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="afterUtc">The moment to look after, in UTC</param>
         /// <returns>That time in UTC, or null when none comes within five years</returns>
-        internal DateTime? Next(DateTime afterUtc)
+        internal DateTime? NextRunAfter(DateTime afterUtc)
         {
             DateTime? found = null;
             DateTime today = TimeZoneInfo.ConvertTimeFromUtc(afterUtc, TimeZoneInfo.Local).Date;
@@ -102,7 +102,7 @@ namespace GenerallyPositive
                         if (true == hours[hour])
                             for (int minute = 0; 60 > minute; minute++)
                                 if (true == minutes[minute])
-                                    foreach (DateTime utc in Instants(date.AddHours(hour).AddMinutes(minute)))
+                                    foreach (DateTime utc in UtcInstantsOf(date.AddHours(hour).AddMinutes(minute)))
                                         if (utc > afterUtc && (null == found || utc < found.Value))
                                             found = utc;
             }
@@ -116,7 +116,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="wallTime">The local time</param>
         /// <returns>The moments in UTC</returns>
-        private IEnumerable<DateTime> Instants(DateTime wallTime)
+        private IEnumerable<DateTime> UtcInstantsOf(DateTime wallTime)
         {
             List<DateTime> instants = new List<DateTime>();
 
@@ -166,7 +166,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="text">The cron</param>
         /// <returns>The five fields</returns>
-        private static string Expand(string text)
+        private static string ExpandAtName(string text)
         {
             string lower = text.ToLowerInvariant();
 
@@ -188,7 +188,7 @@ namespace GenerallyPositive
         /// <param name="names">Names for the values, by value, or null</param>
         /// <param name="label">The field's name, for the error</param>
         /// <returns>Why the field could not be read, or null when it was</returns>
-        private static string Field(string field, bool[] allowed, int min, int max, string[] names, string label)
+        private static string ParseField(string field, bool[] allowed, int min, int max, string[] names, string label)
         {
             string error = null;
 
@@ -211,9 +211,9 @@ namespace GenerallyPositive
                 {
                     int dash = range.IndexOf('-');
 
-                    if (false == Value(0 <= dash ? range.Substring(0, dash) : range, names, out low))
+                    if (false == TryParseFieldValue(0 <= dash ? range.Substring(0, dash) : range, names, out low))
                         error = error ?? $"the {label} field's [{part}] is not a number or a name";
-                    else if (0 <= dash && false == Value(range.Substring(dash + 1), names, out high))
+                    else if (0 <= dash && false == TryParseFieldValue(range.Substring(dash + 1), names, out high))
                         error = error ?? $"the {label} field's [{part}] is not a number or a name";
                     else if (0 > dash)
                         // 5/10 runs from 5 to the end; 5 alone is just 5
@@ -240,7 +240,7 @@ namespace GenerallyPositive
         /// <param name="names">Names for the values, by value, or null</param>
         /// <param name="value">The value read</param>
         /// <returns>True when it was read</returns>
-        private static bool Value(string text, string[] names, out int value)
+        private static bool TryParseFieldValue(string text, string[] names, out int value)
         {
             bool read = int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
 

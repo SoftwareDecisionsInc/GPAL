@@ -97,7 +97,7 @@ namespace GenerallyPositive
                     customApiPassedValidation = (false == string.IsNullOrEmpty(ruleKey) && true == openApiParamRules.ContainsKey(ruleKey) && true == ValidateOpenApiParameters(ruleKey));
                 }
 
-                if (true == customApiPassedValidation || true == ValidateParameters(RESTHelper.Endpoints.FirstOrDefault(kvp => kvp.Value == _endpoint).Key))
+                if (true == customApiPassedValidation || true == ValidateParameters(EndpointToValidate()))
                 {
                     if (false == publishEvent)
                     {
@@ -186,7 +186,7 @@ namespace GenerallyPositive
                     customApiPassedValidation = (false == string.IsNullOrEmpty(ruleKey) && true == openApiParamRules.ContainsKey(ruleKey) && true == ValidateOpenApiParameters(ruleKey));
                 }
 
-                if (true == customApiPassedValidation || true == ValidateParameters(RESTHelper.Endpoints.FirstOrDefault(kvp => kvp.Value == _endpoint).Key))
+                if (true == customApiPassedValidation || true == ValidateParameters(EndpointToValidate()))
                 {
                     if (false == publishEvent)
                     {
@@ -306,7 +306,7 @@ namespace GenerallyPositive
                     customApiPassedValidation = (false == string.IsNullOrEmpty(ruleKey) && true == openApiParamRules.ContainsKey(ruleKey) && true == ValidateOpenApiParameters(ruleKey));
                 }
 
-                if (true == customApiPassedValidation || true == ValidateParameters(RESTHelper.Endpoints.FirstOrDefault(kvp => kvp.Value == _endpoint).Key))
+                if (true == customApiPassedValidation || true == ValidateParameters(EndpointToValidate()))
                 {
                     if (false == publishEvent)
                     {
@@ -385,7 +385,7 @@ namespace GenerallyPositive
                     customApiPassedValidation = (false == string.IsNullOrEmpty(ruleKey) && true == openApiParamRules.ContainsKey(ruleKey) && true == ValidateOpenApiParameters(ruleKey));
                 }
 
-                if (true == customApiPassedValidation || true == ValidateParameters(RESTHelper.Endpoints.FirstOrDefault(kvp => kvp.Value == _endpoint).Key))
+                if (true == customApiPassedValidation || true == ValidateParameters(EndpointToValidate()))
                  {
                     if (false == publishEvent)
                     {

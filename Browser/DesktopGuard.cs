@@ -43,6 +43,11 @@ namespace GenerallyPositive.Browser
         /// </summary>
         private const int DefaultDeadlineInSeconds = 600;
 
+        /// <summary>
+        /// Time added to each desktop's hold for the escape window to come up before the screen switches to it.
+        /// </summary>
+        private const int PerDesktopAllowanceInMs = 5_000;
+
         // The script is written next to the running exe rather than shipped, so it always matches this GPAL version.
         private const string script = @"param([int]$ParentPid = 0, [int]$DeadlineSeconds = 0)
 
@@ -122,16 +127,19 @@ if ($default -ne [IntPtr]::Zero) {
         /// Starts the guard process for a peek. It runs outside this process with only our process id and a
         /// deadline, so it survives this process being killed.
         /// </summary>
-        /// <param name="forMs">How long the peek expects to hold the screen. The guard's deadline is this plus 30 seconds.</param>
+        /// <param name="forMsEach">How long the peek holds each desktop. Zero or less holds until the escape window is used, and the guard waits its default deadline.</param>
+        /// <param name="desktops">How many desktops the peek shows.</param>
         /// <returns>The guard, or null when there is not one.</returns>
-        internal static Process Start(int forMs)
+        internal static Process Start(int forMsEach, int desktops)
         {
             Process retVal = null;
             string path = Write();
 
             if (null != path)
             {
-                int seconds = 0 < forMs ? (forMs / 1000) + 30 : DefaultDeadlineInSeconds;
+                // Each desktop is held for its time plus up to the 5 seconds the peek waits for its escape window.
+                // Firing a little early only ends a peek short; firing late leaves the screen stranded.
+                int seconds = 0 < forMsEach ? (int)Math.Ceiling(desktops * ((double)forMsEach + PerDesktopAllowanceInMs) / 1000.0) : DefaultDeadlineInSeconds;
 
                 ProcessStartInfo starting = new ProcessStartInfo
                 {

@@ -465,7 +465,7 @@ namespace GenerallyPositive
 
         // Asks the window to draw itself into a bitmap, which works wherever the window is, a hidden desktop included.
         // PW_RENDERFULLCONTENT (2) is the flag that does; without it a window on a hidden desktop draws nothing.
-        private static Bitmap CaptureWindow(IntPtr window, int width, int height)
+        internal static Bitmap CaptureWindow(IntPtr window, int width, int height)
         {
             Bitmap retVal = new Bitmap(width, height, PixelFormat.Format32bppArgb);
 

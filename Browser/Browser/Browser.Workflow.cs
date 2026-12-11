@@ -280,28 +280,29 @@ namespace GenerallyPositive.Browser
             return this;
         }
         /// <summary>
-        /// Wait for the specified elements(s) defined by withForSelector to be present and defined on-page
+        /// Wait for the elements of waitForSelector to be on the page, then carry on with the workflow.<br/>
+        /// The wait is the unit of work's WaitFor(timeInMs), or the global WithWaitFor setting after an action. With
+        /// neither set, it waits up to three seconds.
         /// </summary>
-        /// <param name="waitForSelector"></param>
-        /// <returns></returns>
+        /// <param name="waitForSelector">Selector of the elements to wait for</param>
+        /// <returns>Fluent interface to write your workflow</returns>
         public IAllowAfterWaitFor WaitFor(Selector waitForSelector)
         {
-            bool weSetWaitFor = false;
-            WaitTime safe = WaitTime.Never;
+            const int defaultSelectorWaitInMs = 3_000;
 
-            // a selector cannot be waited on with Never, so Immediate is used and Never put back after
-            if (WaitTime.Never == CurrentUOW.WaitForInMs)
-            {
-                safe = CurrentUOW.WaitForInMs;
-                CurrentUOW.WaitForInMs = WaitTime.Immediate;
-                weSetWaitFor = true;
-            }
+            // after an action this starts a new unit of work, whose wait is the global WithWaitFor setting
+            WithSelector(waitForSelector);
 
-            WithSelector(waitForSelector);  // this will create a new UOW with waittimeinms = never (or GPAL.WaitFor global setting)
-            WorkflowSetup(true, true);  // this will set CurrentUOW.ActionCalled = true, so this is it's own action
+            WaitTime asked = CurrentUOW.WaitForInMs;
 
-            if (true == weSetWaitFor)
-                CurrentUOW.WaitForInMs = safe;
+            // Never would skip the wait, so the selector gets three seconds and the unit of work gets its own wait back
+            // after
+            if (WaitTime.Never == asked)
+                CurrentUOW.WaitForInMs = defaultSelectorWaitInMs;
+
+            WorkflowSetup(true, true);  // sets ActionCalled, so the wait is its own action
+
+            CurrentUOW.WaitForInMs = asked;
 
             return this;
         }

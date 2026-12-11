@@ -80,7 +80,7 @@ namespace GenerallyPositive
         /// <example>
         /// <code>
         /// GPAL.Database
-        ///     .WithServerName(@"HORNET2\DEADMIKE")
+        ///     .WithServerName(@"MYSERVER\SQLEXPRESS")
         ///     .WithDatabaseName("GPAL")
         ///     .WithDatabaseType(DatabaseType.SQLServer)
         ///     .WithSQLCommand("insert into Orders (Name, Tally) values (@Name, @Tally)")
@@ -229,7 +229,7 @@ namespace GenerallyPositive
         /// <example>
         /// <code>
         /// Database database = (Database)GPAL.Database
-        ///     .WithServerName(@"HORNET\SqlServer")
+        ///     .WithServerName(@"MYSERVER\SQLEXPRESS")
         ///     .WithDatabaseName("GPAL")
         ///     .WithTableName("TestInput")
         ///     .WithRowCount(4);
@@ -353,9 +353,9 @@ namespace GenerallyPositive
         /// </summary>
         /// <example>
         /// <code>
-        /// // Open database GPAL on server HORNET\SqlServer using integrated security, query 4 rows from the top of table TestInput
+        /// // Open database GPAL on server MYSERVER\SQLEXPRESS using integrated security, query 4 rows from the top of table TestInput
         /// Database database = (Database)GPAL.Database
-        ///     .WithServerName(@"HORNET\SqlServer")
+        ///     .WithServerName(@"MYSERVER\SQLEXPRESS")
         ///     .WithDatabaseName("GPAL")
         ///     .WithDatabaseType(DatabaseType.SQLServer)
         ///     .WithTableName("TestInput")
@@ -375,9 +375,9 @@ namespace GenerallyPositive
         /// </summary>
         /// <example>
         /// <code>
-        /// // Open database GPAL on server HORNET\SqlServer using integrated security, query 4 rows from the top of table TestInput
+        /// // Open database GPAL on server MYSERVER\SQLEXPRESS using integrated security, query 4 rows from the top of table TestInput
         /// Database database = (Database)GPAL.Database
-        ///     .WithServerName(@"HORNET\SqlServer")
+        ///     .WithServerName(@"MYSERVER\SQLEXPRESS")
         ///     .WithDatabaseName("GPAL")
         ///     .WithTableName("TestInput")
         ///     .WithRowCount(4);
@@ -396,9 +396,9 @@ namespace GenerallyPositive
         /// </summary>
         /// <example>
         /// <code>
-        /// // Open database GPAL on server HORNET\SqlServer using integrated security, query 4 rows from the top of table TestInput
+        /// // Open database GPAL on server MYSERVER\SQLEXPRESS using integrated security, query 4 rows from the top of table TestInput
         /// Database database = (Database)GPAL.Database
-        ///     .WithServerName(@"HORNET\SqlServer")
+        ///     .WithServerName(@"MYSERVER\SQLEXPRESS")
         ///     .WithDatabaseName("GPAL")
         ///     .WithTableName("TestInput")
         ///     .WithRowCount(4);
@@ -418,9 +418,9 @@ namespace GenerallyPositive
         /// </summary>
         /// <example>
         /// <code>
-        /// // Open database GPAL on server HORNET\SqlServer using integrated security, query 4 rows from the top of table TestInput
+        /// // Open database GPAL on server MYSERVER\SQLEXPRESS using integrated security, query 4 rows from the top of table TestInput
         /// Database database = (Database)GPAL.Database
-        ///     .WithServerName(@"HORNET\SqlServer")
+        ///     .WithServerName(@"MYSERVER\SQLEXPRESS")
         ///     .WithDatabaseName("GPAL")
         ///     .WithTableName("TestInput")
         ///     .WithRowCount(4);
@@ -473,9 +473,9 @@ namespace GenerallyPositive
         /// </summary>
         /// <example>
         /// <code>
-        /// // Open database GPAL on server HORNET\SqlServer using integrated security, query 4 rows from the top of table TestInput
+        /// // Open database GPAL on server MYSERVER\SQLEXPRESS using integrated security, query 4 rows from the top of table TestInput
         /// Database database = (Database)GPAL.Database
-        ///     .WithServerName(@"HORNET\SqlServer")
+        ///     .WithServerName(@"MYSERVER\SQLEXPRESS")
         ///     .WithDatabaseName("GPAL")
         ///     .WithTableName("TestInput")
         ///     .WithRowCount(4);

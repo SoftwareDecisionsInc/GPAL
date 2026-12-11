@@ -113,7 +113,7 @@ namespace GenerallyPositive
 
             if (null != read.Error)
                 GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"{read.Error}, so the schedule will not start", this, GPALObjectType.Other);
-            else if (null == read.Next(DateTime.UtcNow))
+            else if (null == read.NextRunAfter(DateTime.UtcNow))
                 GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"Cron [{cronExpression}] names no time in the next five years, so the schedule will not start", this, GPALObjectType.Other);
             else
                 cron = read;
@@ -189,10 +189,10 @@ namespace GenerallyPositive
 
                     token = mine;
                     nextRunUtc = true == runAtStart ? now
-                               : null != cron ? cron.Next(now)
-                               : Later(now);
+                               : null != cron ? cron.NextRunAfter(now)
+                               : OneIntervalAfter(now);
                     timer = new Timer(state => OnTimer(mine), null, Timeout.Infinite, Timeout.Infinite);
-                    Arm();
+                    ArmTimer();
                     message = $"Schedule [{timing}] started, first run at [{nextRunUtc?.ToLocalTime():yyyy-MM-dd HH:mm:ss}]";
                 }
             }
@@ -231,7 +231,7 @@ namespace GenerallyPositive
         /// <summary>
         /// Sets the timer for the next run, or for a minute from now when that is further off. Called inside the gate.
         /// </summary>
-        private void Arm()
+        private void ArmTimer()
         {
             if (null != timer && null != nextRunUtc)
             {
@@ -259,31 +259,31 @@ namespace GenerallyPositive
                     {
                         due = true;
                         // times missed while the computer slept are passed over, so the run happens once
-                        nextRunUtc = null != cron ? cron.Next(now)
-                                   : Later(nextRunUtc.Value) > now ? Later(nextRunUtc.Value)
-                                   : Later(now);
+                        nextRunUtc = null != cron ? cron.NextRunAfter(now)
+                                   : OneIntervalAfter(nextRunUtc.Value) > now ? OneIntervalAfter(nextRunUtc.Value)
+                                   : OneIntervalAfter(now);
                     }
                     // the clock was set back: a cron looks again from the new time, and an interval waits no
                     // more than one interval
                     else if (null != cron)
-                        nextRunUtc = cron.Next(now);
-                    else if (nextRunUtc.Value > Later(now))
-                        nextRunUtc = Later(now);
+                        nextRunUtc = cron.NextRunAfter(now);
+                    else if (nextRunUtc.Value > OneIntervalAfter(now))
+                        nextRunUtc = OneIntervalAfter(now);
 
-                    Arm();
+                    ArmTimer();
                     next = nextRunUtc;
                 }
             }
 
             if (true == due)
-                Run(mine, next);
+                RunCallback(mine, next);
         }
         /// <summary>
         /// One interval after a moment, or the last moment there is when that would pass it.
         /// </summary>
         /// <param name="fromUtc">The moment, in UTC</param>
         /// <returns>The moment one interval later, in UTC</returns>
-        private DateTime Later(DateTime fromUtc)
+        private DateTime OneIntervalAfter(DateTime fromUtc)
         {
             return DateTime.MaxValue - fromUtc < every ? DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc) : fromUtc + every;
         }
@@ -292,7 +292,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="mine">The token of the Start that made the timer</param>
         /// <param name="next">The time after this run, in UTC, for the message</param>
-        private void Run(object mine, DateTime? next)
+        private void RunCallback(object mine, DateTime? next)
         {
             string after = $"[{next?.ToLocalTime():yyyy-MM-dd HH:mm:ss}]";
             bool current;

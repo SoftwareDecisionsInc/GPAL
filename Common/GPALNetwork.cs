@@ -99,7 +99,7 @@ namespace GenerallyPositive
     }
 
     /// <summary>
-    /// The certificate a server offered, as <see cref="GPALCertificate.Check(out CertificateResult)"/> hands it back.
+    /// The certificate a server offered, as <see cref="GPALCertificate.CheckCertificate(out CertificateResult)"/> hands it back.
     /// </summary>
     public class CertificateResult
     {
@@ -152,7 +152,7 @@ namespace GenerallyPositive
     }
 
     /// <summary>
-    /// The reply to a ping, as <see cref="GPALPing.Check(out PingResult)"/> hands it back.
+    /// The reply to a ping, as <see cref="GPALPing.Ping(out PingResult)"/> hands it back.
     /// </summary>
     public class PingResult
     {
@@ -171,7 +171,7 @@ namespace GenerallyPositive
     }
 
     /// <summary>
-    /// What a port check found, as <see cref="GPALPort.Check(out PortResult)"/> hands it back.
+    /// What a port check found, as <see cref="GPALPort.CheckPort(out PortResult)"/> hands it back.
     /// </summary>
     public class PortResult
     {
@@ -277,7 +277,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="failure">Why it failed, null when it ran out of time</param>
         /// <param name="timedOut">True when the timeout ran out first</param>
-        protected void Unreached(Exception failure, bool timedOut)
+        protected void PublishUnreachable(Exception failure, bool timedOut)
         {
             if (true == timedOut)
                 Failed(NetworkFailure.Connection, $"[{Host}] did not answer on port [{Port}] within [{TimeoutMilliseconds}] ms", null);
@@ -299,7 +299,7 @@ namespace GenerallyPositive
     /// <code>
     /// GPAL.Network.Certificate
     ///     .WithHost("www.example.com")
-    ///     .Check(out CertificateResult certificate);
+    ///     .CheckCertificate(out CertificateResult certificate);
     ///
     /// if (14 > certificate?.DaysLeft)
     ///     GPAL.Notify
@@ -332,12 +332,31 @@ namespace GenerallyPositive
             return this;
         }
         /// <summary>
+        /// The old name of <see cref="CheckCertificate()"/>.
+        /// </summary>
+        /// <returns>Fluent interface to continue the workflow</returns>
+        [Obsolete("Use CheckCertificate. Check is removed in 2.0.")]
+        public IAllowCertificateSettingsAndActions Check()
+        {
+            return CheckCertificate();
+        }
+        /// <summary>
+        /// The old name of <see cref="CheckCertificate(out CertificateResult)"/>.
+        /// </summary>
+        /// <param name="certificate">What CheckCertificate hands back</param>
+        /// <returns>Fluent interface to continue the workflow</returns>
+        [Obsolete("Use CheckCertificate. Check is removed in 2.0.")]
+        public IAllowCertificateSettingsAndActions Check(out CertificateResult certificate)
+        {
+            return CheckCertificate(out certificate);
+        }
+        /// <summary>
         /// Connects over TLS and reads the certificate the server offers. The result is on <see cref="LastResult"/>.
         /// </summary>
         /// <returns>Fluent interface to continue the workflow</returns>
-        public IAllowCertificateSettingsAndActions Check()
+        public IAllowCertificateSettingsAndActions CheckCertificate()
         {
-            return Check(out CertificateResult _);
+            return CheckCertificate(out CertificateResult _);
         }
         /// <summary>
         /// Connects over TLS, reads the certificate the server offers and hands it back. It is published, and when it
@@ -345,7 +364,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="certificate">The certificate, null when none could be read</param>
         /// <returns>Fluent interface to continue the workflow</returns>
-        public IAllowCertificateSettingsAndActions Check(out CertificateResult certificate)
+        public IAllowCertificateSettingsAndActions CheckCertificate(out CertificateResult certificate)
         {
             LastError = null;
             LastResult = null;
@@ -355,7 +374,7 @@ namespace GenerallyPositive
                 TcpClient connection = Connect(out long _, out Exception failure, out bool timedOut);
 
                 if (null == connection)
-                    Unreached(failure, timedOut);
+                    PublishUnreachable(failure, timedOut);
                 else
                 {
                     try
@@ -369,7 +388,7 @@ namespace GenerallyPositive
                         // every certificate is accepted, so a bad one is read rather than refused; nothing is sent over the connection
                         using (SslStream tls = new SslStream(connection.GetStream(), false, (sender, offer, chain, errors) =>
                         {
-                            offered = Read(offer, chain, errors);
+                            offered = ReadCertificate(offer, chain, errors);
                             return true;
                         }))
                         {
@@ -415,7 +434,7 @@ namespace GenerallyPositive
         /// <param name="chain">The chain Windows built for it</param>
         /// <param name="errors">What Windows found wrong with it</param>
         /// <returns>What it says, or null when there was none</returns>
-        private CertificateResult Read(X509Certificate offer, X509Chain chain, SslPolicyErrors errors)
+        private CertificateResult ReadCertificate(X509Certificate offer, X509Chain chain, SslPolicyErrors errors)
         {
             CertificateResult retVal = null;
 
@@ -486,12 +505,12 @@ namespace GenerallyPositive
             // a SEQUENCE of names: [2] a DNS name, [7] an address; the rest are not host names
             if (2 <= der.Length && 0x30 == der[0])
             {
-                int end = Math.Min(der.Length, Length(der, ref at) + at);
+                int end = Math.Min(der.Length, DerLength(der, ref at) + at);
 
                 while (at < end)
                 {
                     byte tag = der[at++];
-                    int length = Length(der, ref at);
+                    int length = DerLength(der, ref at);
 
                     if (0 > length || at + length > end)
                         at = end;
@@ -519,7 +538,7 @@ namespace GenerallyPositive
         /// <param name="der">The bytes</param>
         /// <param name="at">Where the length starts; moved past it</param>
         /// <returns>The length, or -1 when the bytes end first or it is too long to be real</returns>
-        private static int Length(byte[] der, ref int at)
+        private static int DerLength(byte[] der, ref int at)
         {
             int retVal = -1;
 
@@ -551,7 +570,7 @@ namespace GenerallyPositive
     /// GPAL.Network.Ping
     ///     .WithHost("192.168.1.10")
     ///     .WithTimeout(TimeSpan.FromSeconds(2))
-    ///     .Check(out PingResult reply);
+    ///     .Ping(out PingResult reply);
     /// </code>
     /// </example>
     public class GPALPing : GPALCheck<IAllowPingSettingsAndActions>, IGPALPing
@@ -579,12 +598,31 @@ namespace GenerallyPositive
             return this;
         }
         /// <summary>
+        /// The old name of <see cref="Ping()"/>.
+        /// </summary>
+        /// <returns>Fluent interface to continue the workflow</returns>
+        [Obsolete("Use Ping. Check is removed in 2.0.")]
+        public IAllowPingSettingsAndActions Check()
+        {
+            return Ping();
+        }
+        /// <summary>
+        /// The old name of <see cref="Ping(out PingResult)"/>.
+        /// </summary>
+        /// <param name="reply">What Ping hands back</param>
+        /// <returns>Fluent interface to continue the workflow</returns>
+        [Obsolete("Use Ping. Check is removed in 2.0.")]
+        public IAllowPingSettingsAndActions Check(out PingResult reply)
+        {
+            return Ping(out reply);
+        }
+        /// <summary>
         /// Pings the server once and waits for its reply. The result is on <see cref="LastResult"/>.
         /// </summary>
         /// <returns>Fluent interface to continue the workflow</returns>
-        public IAllowPingSettingsAndActions Check()
+        public IAllowPingSettingsAndActions Ping()
         {
-            return Check(out PingResult _);
+            return Ping(out PingResult _);
         }
         /// <summary>
         /// Pings the server once, waits for its reply and hands it back. A reply is published; no reply is published as
@@ -592,7 +630,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="reply">What came back, null when the ping could not be sent</param>
         /// <returns>Fluent interface to continue the workflow</returns>
-        public IAllowPingSettingsAndActions Check(out PingResult reply)
+        public IAllowPingSettingsAndActions Ping(out PingResult reply)
         {
             LastError = null;
             LastResult = null;
@@ -645,7 +683,7 @@ namespace GenerallyPositive
     /// GPAL.Network.Port
     ///     .WithHost("db.example.com")
     ///     .WithPort(1433)
-    ///     .Check(out PortResult sql);
+    ///     .CheckPort(out PortResult sql);
     /// </code>
     /// </example>
     public class GPALPort : GPALCheck<IAllowPortSettingsAndActions>, IGPALPort
@@ -673,12 +711,31 @@ namespace GenerallyPositive
             return this;
         }
         /// <summary>
+        /// The old name of <see cref="CheckPort()"/>.
+        /// </summary>
+        /// <returns>Fluent interface to continue the workflow</returns>
+        [Obsolete("Use CheckPort. Check is removed in 2.0.")]
+        public IAllowPortSettingsAndActions Check()
+        {
+            return CheckPort();
+        }
+        /// <summary>
+        /// The old name of <see cref="CheckPort(out PortResult)"/>.
+        /// </summary>
+        /// <param name="port">What CheckPort hands back</param>
+        /// <returns>Fluent interface to continue the workflow</returns>
+        [Obsolete("Use CheckPort. Check is removed in 2.0.")]
+        public IAllowPortSettingsAndActions Check(out PortResult port)
+        {
+            return CheckPort(out port);
+        }
+        /// <summary>
         /// Opens a TCP connection to the port and closes it. The result is on <see cref="LastResult"/>.
         /// </summary>
         /// <returns>Fluent interface to continue the workflow</returns>
-        public IAllowPortSettingsAndActions Check()
+        public IAllowPortSettingsAndActions CheckPort()
         {
-            return Check(out PortResult _);
+            return CheckPort(out PortResult _);
         }
         /// <summary>
         /// Opens a TCP connection to the port, closes it and hands back what it found. An open port is published; one
@@ -687,7 +744,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="port">What it found, null when the check could not be made</param>
         /// <returns>Fluent interface to continue the workflow</returns>
-        public IAllowPortSettingsAndActions Check(out PortResult port)
+        public IAllowPortSettingsAndActions CheckPort(out PortResult port)
         {
             LastError = null;
             LastResult = null;
@@ -702,7 +759,7 @@ namespace GenerallyPositive
                     SocketException refused = failure as SocketException;
 
                     if (null != failure && (null == refused || true == NotFound(failure)))
-                        Unreached(failure, timedOut);
+                        PublishUnreachable(failure, timedOut);
                     else
                     {
                         LastResult = new PortResult
