@@ -32,7 +32,7 @@ GPAL.Browser
     .WithSelector(orderTotal)
     .WithAllThatMatch(50)                  // the first 50 rows; if not supplied, every row that matches
     .GetGrid(ref rows)
-    .Close(true);
+    .Close();
 
 // one converter for every shape: typed objects, and any file format its extension names
 List<Order> orders = new List<Order>();
