@@ -238,9 +238,17 @@ namespace GenerallyPositive.Browser
         /// <returns>Task that resolves to the raw result of the executed endpoint</returns>
         private async Task<object> ExecuteInternalAsync()
         {
-            if (true == _puppeteerCommunicator._windowSessionsQueue.IsEmpty)
+            // No tab left to send to: the browser closed, or its tabs were closed from outside. Asking IsAlive marks
+            // the browser gone, with one error, so the waits that follow give up at once; each call skipped after that
+            // says so in one line.
+            if (null != _puppeteerCommunicator.Browser?.GoneAt || false == _puppeteerCommunicator.HasTabs)
             {
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"No browser windows open. Cannot call endpoint [{_endpoint}]", null, GPALObjectType.None);
+                if (null == _puppeteerCommunicator.Browser?.GoneAt)
+                    _ = _puppeteerCommunicator.Browser?.IsAlive;
+
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Skipped [{_endpoint}]: the browser has no tabs left", null, GPALObjectType.None);
+                Reset();
+
                 return null;
             }
 

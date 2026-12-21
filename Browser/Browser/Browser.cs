@@ -19,6 +19,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using OpenQA.Selenium;
 using static GenerallyPositive.Enums;
 
@@ -47,7 +48,7 @@ namespace GenerallyPositive.Browser
     ///         .FillInFrom("Find me");
     /// </code>
     /// </example>
-    public partial class Browser : IBrowser
+    public partial class Browser : IBrowser, IAllowExecuteJavaScriptResult
     {
         /// <summary>
         /// Delegate callback for the CallIfFound/CallIfNotFound EventHandlers which will be invoked when a selector is found/not found<br/>
@@ -212,6 +213,9 @@ namespace GenerallyPositive.Browser
 
         // Set once we have published that hardware input cannot reach a browser driven through GPALRestAPI.
         private bool restApiHardwareReported = false;
+
+        // Set once we have published that OttoMagic on Firefox makes trusted input as script input.
+        private bool trustedFirefoxReported = false;
 
         // Tabs GPAL opened, not tabs the browser has. ResolveGhostTabHandle finds Edge's phantom tab when the
         // browser has more. Counted only where GPAL opens a tab; no engine is queried.
@@ -477,23 +481,91 @@ namespace GenerallyPositive.Browser
             internal set => BrowserSettings.PuppeteerCommunicator = value;
         }
 
+        /// <summary>
+        /// Whether the browser can still be used: it is running and has a tab GPAL can reach. Once it cannot, the
+        /// waits and searches that follow give up at once rather than running out their time, so the rest of the
+        /// workflow finishes quickly instead of stalling.
+        /// </summary>
         public bool IsAlive
         {
             get
             {
-                // GPAL did not launch this browser, so ask its GPALRestAPI, which exits with the browser.
-                if (true == BrowserSettings.AttachedRestApi)
-                    return BrowserHelper.RestApiAnswering(BrowserSettings.RestApiBaseUrl);
+                bool alive;
 
-                if (BrowserSettings.Process != null)
-                    return !BrowserSettings.Process.HasExited;
-                if (BrowserSettings.ServiceDriverPid != 0)
-                {
-                    try { System.Diagnostics.Process.GetProcessById(BrowserSettings.ServiceDriverPid); return true; }
-                    catch (ArgumentException) { return false; }
-                }
-                return true;
+                if (null != GoneAt)
+                    alive = false;
+                // GPAL did not launch this browser, so ask its GPALRestAPI, which exits with the browser.
+                else if (true == BrowserSettings.AttachedRestApi)
+                    alive = BrowserHelper.RestApiAnswering(BrowserSettings.RestApiBaseUrl);
+                else if (null != BrowserSettings.Process)
+                    alive = false == BrowserSettings.Process.HasExited;
+                else if (0 != BrowserSettings.ServiceDriverPid)
+                    try { System.Diagnostics.Process.GetProcessById(BrowserSettings.ServiceDriverPid); alive = true; }
+                    catch (ArgumentException) { alive = false; }
+                else
+                    alive = true;
+
+                // a running browser whose tabs were all closed has nothing left to work in
+                if (true == alive && null != BrowserLaunched && false == HasTabs())
+                    alive = false;
+
+                if (false == alive && null != BrowserLaunched)
+                    MarkGone("The browser closed or has no tabs left");
+
+                return alive;
             }
+        }
+
+        /// <summary>
+        /// When GPAL found this browser closed or with no tabs left, null while it is usable. Set once, and from then
+        /// on <see cref="IsAlive"/> answers false without asking the browser again and every step is skipped.
+        /// </summary>
+        internal DateTime? GoneAt { get; private set; }
+
+        /// <summary>
+        /// Records that the browser is gone, once: publishes why, then ends what is left of it, its driver and any
+        /// leftover processes, freeing its profile. Nothing is thrown; the steps after this are skipped at once, so the
+        /// workflow runs through to its end and the program carries on.
+        /// </summary>
+        /// <param name="why">What was found, for the message</param>
+        /// <param name="ex">The error that showed it, when there was one</param>
+        internal void MarkGone(string why, Exception ex = null)
+        {
+            if (null == GoneAt)
+            {
+                GoneAt = DateTime.Now;
+
+                string msg = $"{why}, so the rest of the workflow cannot reach the [{BrowserSettings.BrowserType}] browser. Its steps are skipped from here on.";
+
+                if (null == ex)
+                    GPAL.PublishSimpleEvent(GPALEventType.ERROR, msg, this, GPALObjectType.Browser);
+                else
+                    GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, msg, this, GPALObjectType.Browser, ex);
+
+                BrowserHelper.KillAllRunningProcesses(this);
+            }
+        }
+
+        /// <summary>
+        /// Whether the browser has any tab GPAL can reach: for Puppeteer a window it is attached to that still has a
+        /// tab, for Selenium a window other than Edge's phantom one. OttoMagic is not asked: its tab count reads zero
+        /// also when the extension could not say, and its process and GPALRestAPI already tell when it is gone.
+        /// </summary>
+        /// <returns>True when there is at least one tab</returns>
+        private bool HasTabs()
+        {
+            bool hasTabs;
+
+            if (true == UsePuppeteer)
+                hasTabs = false == BrowserSettings.HasPuppeteerCommunicator || true == PuppeteerCommunicator.HasTabs;
+            else if (true == UseSelenium && null != BrowserDriver)
+                // listing the windows touches no page or element, so a failure here is the session itself
+                try { hasTabs = 0 < BrowserDriver.WindowHandles.Count(handle => handle != GhostTabHandle); }
+                catch (Exception) { hasTabs = false; }
+            else
+                hasTabs = true;
+
+            return hasTabs;
         }
         /// <summary>
         /// The Puppeteer client used to issue commands when this Browser is using the Puppeteer engine.

@@ -15,16 +15,16 @@ Summary
 | ClosedXML                                            | 0.105.1           | MIT          | Jan Havlicek, Francois Botha, Aleksei Pankratev, Manuel de Leon, Amir Ghezelbash |
 | Docnet.Core (GPAL.PDF)                               | 2.6.0             | MIT          | Modestas Petravicius                                    |
 | FluentFTP                                            | 55.1.0            | MIT          | Robin Rodricks and FluentFTP Contributors 2015          |
-| HtmlAgilityPack                                      | 1.13.0            | MIT          | ZZZ Projects Inc.                                       |
+| HtmlAgilityPack                                      | 1.13.1            | MIT          | ZZZ Projects Inc.                                       |
 | MailKit                                              | 4.18.1            | MIT          | .NET Foundation and Contributors (Jeffrey Stedfast)     |
-| Microsoft.Bcl.Cryptography                           | 9.0.18, 10.0.15   | MIT          | Microsoft Corporation                                   |
+| Microsoft.Bcl.Cryptography                           | 9.0.18, 10.0.16   | MIT          | Microsoft Corporation                                   |
 | Microsoft.Extensions.Logging.Abstractions            | 10.0.3            | MIT          | Microsoft Corporation                                   |
 | Microsoft.NETCore.Portable.Compatibility             | 1.0.1             | MIT          | Microsoft Corporation                                   |
 | Microsoft.OpenApi.Readers                            | 1.6.31            | MIT          | Microsoft Corporation                                   |
 | MimeKit                                              | 4.18.1            | MIT          | .NET Foundation and Contributors (Jeffrey Stedfast)     |
 | Nager.PublicSuffix                                   | 3.8.0             | MIT          | Tino Hager                                              |
 | Newtonsoft.Json                                      | 13.0.4            | MIT          | James Newton-King 2008                                  |
-| ReverseMarkdown                                      | 6.2.1             | MIT          | Babu Annamalai                                          |
+| ReverseMarkdown                                      | 6.4.1             | MIT          | Babu Annamalai                                          |
 | SSH.NET                                              | 2026.0.1          | MIT          | Renci, Oleg Kapeljushnik, Gert Driesen and contributors |
 | System.Collections.NonGeneric                        | 4.3.0             | MIT          | Microsoft Corporation                                   |
 | System.Drawing.Primitives                            | 4.3.0             | MIT          | Microsoft Corporation                                   |
@@ -33,17 +33,22 @@ Summary
 | System.Net.Http                                      | 4.3.4             | MIT          | Microsoft Corporation                                   |
 | System.Runtime                                       | 4.3.1             | MIT          | Microsoft Corporation                                   |
 | System.Runtime.InteropServices.RuntimeInformation    | 4.3.0             | MIT          | Microsoft Corporation                                   |
-| System.Text.Json                                     | 10.0.12           | MIT          | Microsoft Corporation                                   |
+| System.Text.Json                                     | 10.0.16           | MIT          | Microsoft Corporation                                   |
 | System.ValueTuple                                    | 4.6.2             | MIT          | Microsoft Corporation                                   |
-| YamlDotNet                                           | 18.1.0            | MIT          | Antoine Aubry and contributors                          |
-| OpenCvSharp4                                         | 4.13.0.20260627   | Apache-2.0   | shimat, 2008-2026                                       |
-| OpenCvSharp4.Extensions                              | 4.13.0.20260627   | Apache-2.0   | shimat, 2008-2026                                       |
-| OpenCvSharp4.runtime.win                             | 4.13.0.20260627   | Apache-2.0   | shimat, 2008-2026                                       |
-| Selenium.Support                                     | 4.51.0            | Apache-2.0   | Software Freedom Conservancy, 2024                      |
-| Selenium.WebDriver                                   | 4.51.0            | Apache-2.0   | Software Freedom Conservancy, 2024                      |
+| YamlDotNet                                           | 18.1.1            | MIT          | Antoine Aubry and contributors                          |
+| OpenCvSharp4                                         | 4.14.0.20261127   | Apache-2.0   | shimat, 2008-2026                                       |
+| OpenCvSharp4.Extensions                              | 4.14.0.20261127   | Apache-2.0   | shimat, 2008-2026                                       |
+| OpenCvSharp4.runtime.win                             | 4.14.0.20261127   | Apache-2.0   | shimat, 2008-2026                                       |
+| Selenium.Support                                     | 4.55.0            | Apache-2.0   | Software Freedom Conservancy, 2024                      |
+| Selenium.WebDriver                                   | 4.55.0            | Apache-2.0   | Software Freedom Conservancy, 2024                      |
 | Tesseract (GPAL.OCR)                                 | 5.2.0             | Apache-2.0   | Charles Weld, 2012-2020                                 |
 | Tesseract.Data.English (GPAL.OCR)                    | 4.0.0             | Apache-2.0   | Charles Weld, 2012-2020                                 |
 | PDFium (GPAL.PDF, from Docnet.Core)                  | 2.6.0             | BSD-3-Clause | The PDFium Authors, 2014                                |
+| Microsoft.Data.Sqlite (GPAL.SQLite)                  | 10.0.16           | MIT          | .NET Foundation and Contributors                        |
+| MySqlConnector (GPAL.MySQL)                          | 2.6.2             | MIT          | Bradley Grainger 2016                                   |
+| Npgsql (GPAL.PostgreSQL)                             | 8.0.9, 10.0.4     | PostgreSQL   | Npgsql 2002-2026                                        |
+| SQLitePCLRaw (GPAL.SQLite, from Microsoft.Data.Sqlite) | 2.1.14            | Apache-2.0   | SourceGear, LLC                                         |
+| SQLite (GPAL.SQLite, from SQLitePCLRaw)              | 2.1.14            | Public domain | D. Richard Hipp and the SQLite developers               |
 
 No GPL, LGPL, or AGPL licensed packages were found among GPAL's direct
 NuGet dependencies as of this review.
@@ -54,8 +59,8 @@ The MIT License
 
 The following packages are licensed under the MIT License: BouncyCastle.Cryptography,
 ClosedXML, Docnet.Core, FluentFTP, HtmlAgilityPack, MailKit, Microsoft.Bcl.Cryptography,
-Microsoft.Extensions.Logging.Abstractions, Microsoft.NETCore.Portable.Compatibility,
-Microsoft.OpenApi.Readers, MimeKit, Nager.PublicSuffix, Newtonsoft.Json,
+Microsoft.Data.Sqlite, Microsoft.Extensions.Logging.Abstractions, Microsoft.NETCore.Portable.Compatibility,
+Microsoft.OpenApi.Readers, MimeKit, MySqlConnector, Nager.PublicSuffix, Newtonsoft.Json,
 ReverseMarkdown, SSH.NET, System.Collections.NonGeneric, System.Drawing.Primitives,
 System.IO, System.IO.Compression.ZipFile, System.Net.Http, System.Runtime,
 System.Runtime.InteropServices.RuntimeInformation, System.Text.Json,
@@ -90,7 +95,8 @@ Apache License, Version 2.0
 
 The following packages are licensed under the Apache License, Version 2.0:
 OpenCvSharp4, OpenCvSharp4.Extensions, OpenCvSharp4.runtime.win,
-Selenium.Support, Selenium.WebDriver, Tesseract, and Tesseract.Data.English.
+Selenium.Support, Selenium.WebDriver, SQLitePCLRaw, Tesseract, and
+Tesseract.Data.English.
 
                                  Apache License
                            Version 2.0, January 2004
@@ -306,3 +312,34 @@ JPEG Group's software and ICU), is in the GPAL.PDF package as PDFIUM-LICENSE.txt
     THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
     (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
     OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+The PostgreSQL License
+=======================
+
+GPAL.PostgreSQL uses Npgsql, which is licensed under the PostgreSQL License below.
+
+    Copyright (c) 2002-2026, Npgsql
+
+    Permission to use, copy, modify, and distribute this software and its
+    documentation for any purpose, without fee, and without a written agreement
+    is hereby granted, provided that the above copyright notice and this
+    paragraph and the following two paragraphs appear in all copies.
+
+    IN NO EVENT SHALL NPGSQL BE LIABLE TO ANY PARTY FOR DIRECT, INDIRECT,
+    SPECIAL, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, INCLUDING LOST PROFITS,
+    ARISING OUT OF THE USE OF THIS SOFTWARE AND ITS DOCUMENTATION, EVEN IF
+    Npgsql HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+    NPGSQL SPECIFICALLY DISCLAIMS ANY WARRANTIES, INCLUDING, BUT NOT LIMITED
+    TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+    PURPOSE. THE SOFTWARE PROVIDED HEREUNDER IS ON AN "AS IS" BASIS, AND Npgsql
+    HAS NO OBLIGATIONS TO PROVIDE MAINTENANCE, SUPPORT, UPDATES, ENHANCEMENTS,
+    OR MODIFICATIONS.
+
+
+SQLite
+======
+
+GPAL.SQLite uses SQLite through SQLitePCLRaw's e_sqlite3 library. SQLite is in
+the public domain; its authors disclaim copyright, and no license is required.

@@ -40,6 +40,7 @@ namespace GenerallyPositive
             ConverterSettings.InputFirstLineIsColumnHeaders = false;
             ConverterSettings.OutputTypeGiven = DataFormat.NOTSET;
             ConverterSettings.ColumnNames = new GPALGrid<string>();  // new input starts a fresh column context; caller WithColumnName(s) set after this survive until the next WithInput
+            ConverterSettings.ColumnNamesFromCode = new List<string>();
             // Clear the other input sources, as WithInput(grid) does, so Convert's dispatch (InputFile, then
             // InputDatabase) does not reprocess a prior file or database input instead of this one.
             ConverterSettings.InputFile = null;
@@ -65,6 +66,7 @@ namespace GenerallyPositive
             ConverterSettings.InputFirstLineIsColumnHeaders = false;
             ConverterSettings.OutputTypeGiven = DataFormat.NOTSET;
             ConverterSettings.ColumnNames = new GPALGrid<string>();  // new input starts a fresh column context; caller WithColumnName(s) set after this survive until the next WithInput
+            ConverterSettings.ColumnNamesFromCode = new List<string>();
             // a prior file input would otherwise be converted instead, Convert looks at InputFile first
             ConverterSettings.InputFile = null;
             ConverterSettings.InputDatabase = inputDatabase;
@@ -88,6 +90,7 @@ namespace GenerallyPositive
             ConverterSettings.InputFirstLineIsColumnHeaders = false;
             ConverterSettings.OutputTypeGiven = DataFormat.NOTSET;
             ConverterSettings.ColumnNames = new GPALGrid<string>();  // new input starts a fresh column context; caller WithColumnName(s) set after this survive until the next WithInput
+            ConverterSettings.ColumnNamesFromCode = new List<string>();
             // Clear the other input sources so Convert()'s dispatch (InputFile, then InputDatabase, then
             // InputGrid) actually reaches the grid branch - otherwise a prior file/database input would be
             // reprocessed. Mirrors WithInput(dynamic), which clears InputFile for the same reason.
@@ -125,6 +128,7 @@ namespace GenerallyPositive
             ConverterSettings.InputFirstLineIsColumnHeaders = false;
             ConverterSettings.OutputTypeGiven = DataFormat.NOTSET;
             ConverterSettings.ColumnNames = new GPALGrid<string>();  // new input starts a fresh column context; caller WithColumnName(s) set after this survive until the next WithInput
+            ConverterSettings.ColumnNamesFromCode = new List<string>();
             // Clear the other input sources, as WithInput(grid) does, so Convert's dispatch (InputFile, then
             // InputDatabase) does not reprocess a prior file or database input instead of this one.
             ConverterSettings.InputFile = null;
@@ -155,6 +159,7 @@ namespace GenerallyPositive
             ConverterSettings.InputFirstLineIsColumnHeaders = false;
             ConverterSettings.OutputTypeGiven = DataFormat.NOTSET;
             ConverterSettings.ColumnNames = new GPALGrid<string>();  // new input starts a fresh column context; caller WithColumnName(s) set after this survive until the next WithInput
+            ConverterSettings.ColumnNamesFromCode = new List<string>();
             ConverterSettings.InputDatabase = null;     // a prior database input is not this one
             ConverterSettings.InputFile = inputFile;
             foreach (string filename in inputFile.Filenames)
@@ -193,6 +198,7 @@ namespace GenerallyPositive
             ConverterSettings.InputFirstLineIsColumnHeaders = false;
             ConverterSettings.OutputTypeGiven = DataFormat.NOTSET;
             ConverterSettings.ColumnNames = new GPALGrid<string>();  // new input starts a fresh column context; caller WithColumnName(s) set after this survive until the next WithInput
+            ConverterSettings.ColumnNamesFromCode = new List<string>();
             ConverterSettings.InputFile = null;
             ConverterSettings.InputDatabase = null;     // a prior database input is not this one
             ConverterSettings.InputClass = inputClass;
@@ -284,6 +290,7 @@ namespace GenerallyPositive
             ConverterSettings.ColumnNames = new GPALGrid<string>();
             if (null != columnNames && 0 < columnNames.Count)
                 ConverterSettings.ColumnNames.AddRow(new List<string>(columnNames));
+            ConverterSettings.ColumnNamesFromCode = null != columnNames ? new List<string>(columnNames) : new List<string>();
             return this;
         }
 
@@ -298,6 +305,7 @@ namespace GenerallyPositive
             if (0 == ConverterSettings.ColumnNames.Count())
                 ConverterSettings.ColumnNames.AddRow(new List<string>());
             ConverterSettings.ColumnNames[0].Add(columnName);
+            ConverterSettings.ColumnNamesFromCode.Add(columnName);
             return this;
         }
 
@@ -358,58 +366,7 @@ namespace GenerallyPositive
             return this;
         }
 
-        // RenderTo is the presentation half of the converter, where SaveTo re-encodes losslessly and RenderTo
-        // would produce a document the data cannot be read back out of: PDF, PNG, an ASCII or markdown table,
-        // an HTML report. None of it is built. All four threw NotImplementedException, so a workflow could
-        // write a chain that compiled and then fell over at run time. Commented out, along with their
-        // declarations in Interfaces.cs, until there is something behind them.
-        //
-        // If it is ever built, the cheapest first step is already half written: GPAL.EmitTable and
-        // EmitRuntimeTable render an ASCII table with the destination hardcoded to the console.
-
-        ///// <summary>
-        ///// Renders the configured input as a visual document (e.g. PDF or image) rather than a text data format,
-        ///// storing the rendered output in the given database. Not yet implemented.
-        ///// </summary>
-        ///// <param name="outputDatabase">The database that would receive the rendered output</param>
-        ///// <returns>Fluent interface to continue building the conversion (e.g. call SaveTo/AppendTo, or AndThen)</returns>
-        //public IAllowConverterInputAndActions RenderTo(IGPALDatabase outputDatabase)
-        //{
-        //    throw new NotImplementedException();
-        //}
-
-        ///// <summary>
-        ///// Renders the configured input as a visual document (e.g. PDF or image) rather than a text data format,
-        ///// storing the rendered output in the given string. Not yet implemented.
-        ///// </summary>
-        ///// <param name="outputData">The string that would receive the rendered output</param>
-        ///// <returns>Fluent interface to continue building the conversion (e.g. call SaveTo/AppendTo, or AndThen)</returns>
-        //public IAllowConverterInputAndActions RenderTo(string outputData)
-        //{
-        //    throw new NotImplementedException();
-        //}
-
-        ///// <summary>
-        ///// Renders the configured input as a visual document (e.g. PDF or image) rather than a text data format,
-        ///// writing the rendered output to the given file. Not yet implemented.
-        ///// </summary>
-        ///// <param name="outputFile">The file that would receive the rendered output</param>
-        ///// <returns>Fluent interface to continue building the conversion (e.g. call SaveTo/AppendTo, or AndThen)</returns>
-        //public IAllowConverterInputAndActions RenderTo(GPALFile outputFile)
-        //{
-        //    throw new NotImplementedException();
-        //}
-
-        ///// <summary>
-        ///// Renders the configured input as a visual document (e.g. PDF or image) rather than a text data format,
-        ///// storing the rendered output in the given class instance. Not yet implemented.
-        ///// </summary>
-        ///// <param name="outputClass">The object that would receive the rendered output</param>
-        ///// <returns>Fluent interface to continue building the conversion (e.g. call SaveTo/AppendTo, or AndThen)</returns>
-        //public IAllowConverterInputAndActions RenderToClass(out dynamic outputClass)    // NOTE: would this be a thing different from savetoclass?
-        //{
-        //    throw new NotImplementedException();
-        //}
+        // RenderTo, the presentation half of the converter, is in GPALConverter.Render.cs
 
         // True when the input at this place was read from XML, or its format is not known; its dictionary then has the
         // XML reader's lists of one around every element
@@ -463,14 +420,16 @@ namespace GenerallyPositive
         }
 
         /// <summary>
-        /// The records of one input with their fields named by the column names given for the output file, in order, as a
-        /// csv output names its columns. A record of fields has its fields renamed, a record of values, such as a row of a
-        /// file with no header line, gets the names as its fields, and a plain value is a record of one field. A record
-        /// with more fields than names keeps the others under names made for them, Column3 for the third, with a warning.
+        /// The records of one input with their fields named by the column names set in code, the output file's or the
+        /// converter's, in order, as a csv output names its columns: what is set in code overrules what is read in. A
+        /// record of fields has its first fields renamed and keeps its own names for the fields after the names set in
+        /// code. A record of values, such as a row of a file with no header line, or a record keyed only by place, gets
+        /// the names as its fields, and the values past them get names made for them, Column3 for the third, with a
+        /// warning. A plain value is a record of one field. A name repeated is made its own, so no field is lost.
         /// The records are the GPALKEY entries or the list items of the data, or the data itself when it is one record.
         /// </summary>
         /// <param name="data">One input's data, as the output writes it</param>
-        /// <param name="names">The column names given for the output file</param>
+        /// <param name="names">The column names set in code</param>
         /// <param name="filename">The output file, named in the warning</param>
         /// <returns>New data holding the renamed records</returns>
         private object NamedRecords(object data, List<string> names, string filename)
@@ -487,14 +446,21 @@ namespace GenerallyPositive
 
                 if (null != values)
                 {
-                    List<string> fieldNames = ConverterHelper.NamesForWidth(names, values.Count);
+                    // a record of fields keeps its own names after the names set in code; a record of values has
+                    // none, so names are made for the values past the names given
+                    List<string> ownNames = record is IDictionary ownFields ? ownFields.Keys.Cast<object>().Select(key => key?.ToString()).ToList() : null;
+                    bool ownNamesKept = null != ownNames && false == ownNames.Select((ownName, place) => place.ToString() == ownName).All(byPlace => true == byPlace);
+                    List<string> fieldNames = ConverterHelper.UniqueNames(true == ownNamesKept
+                        ? ConverterHelper.NamesFromCodeFirst(names, ownNames)
+                        : ConverterHelper.NamesForWidth(names, values.Count), null);
                     Dictionary<object, dynamic> renamed = new Dictionary<object, dynamic>();
 
                     for (int fieldIdx = 0; fieldIdx < values.Count; fieldIdx++)
                         renamed[fieldNames[fieldIdx]] = values[fieldIdx];
 
-                    foreach (string madeName in fieldNames.Skip(names.Count).Where(madeName => false == madeNames.Contains(madeName)))
-                        madeNames.Add(madeName);
+                    if (false == ownNamesKept)
+                        foreach (string madeName in fieldNames.Skip(names.Count).Where(madeName => false == madeNames.Contains(madeName)))
+                            madeNames.Add(madeName);
 
                     named = renamed;
                 }

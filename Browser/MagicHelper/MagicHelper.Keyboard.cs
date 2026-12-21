@@ -118,6 +118,31 @@ namespace GenerallyPositive.Browser
         }
 
         /// <summary>
+        /// Types text at the focused element through the browser's own input pipeline, so the page reads the keys as
+        /// trusted. Overwrite clears the element first, Append and Insert type at its end or its start.
+        /// <example>browser.MagicHelper.TrustedType("Hello", WriteMode.Overwrite);</example>
+        /// </summary>
+        /// <param name="text">The text to type</param>
+        /// <param name="writeMode">Overwrite, Append or Insert</param>
+        /// <returns>True when the text was typed, false where the browser has no debugger to attach</returns>
+        public bool TrustedType(string text, WriteMode writeMode)
+        {
+            return true == Client.TrustedType(text, writeMode).Execute<bool>();
+        }
+
+        /// <summary>
+        /// Presses one key at the focused element through the browser's own input pipeline, so the page reads it as
+        /// trusted.
+        /// <example>browser.MagicHelper.TrustedKey(GPAL.VK_RETURN);</example>
+        /// </summary>
+        /// <param name="vkcode">The Windows virtual-key code of the key to press</param>
+        /// <returns>True when the key was pressed, false where the browser has no debugger to attach</returns>
+        public bool TrustedKey(byte vkcode)
+        {
+            return true == Client.TrustedKey(vkcode).Execute<bool>();
+        }
+
+        /// <summary>
         /// Sends a string of text
         /// <example>browser.MagicHelper.SendString("Hello World");</example>
         /// </summary>

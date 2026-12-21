@@ -121,7 +121,6 @@ namespace GenerallyPositive
             // names (WithColumnName/s) that must survive across chained SaveTo calls; the source-derived
             // fallbacks below only fill it when the caller left it empty.
             IGPALGrid<string> columnNamesGiven = ConverterSettings.ColumnNames;
-            bool namesGiven = null != columnNamesGiven && 0 < columnNamesGiven.Count();
 
             // A conversion from files to files reads its input files one at a time at the start of the output loop:
             // output i reads input i, and outputs that share an input read it once. Its data lists then hold that one
@@ -368,9 +367,7 @@ namespace GenerallyPositive
                 // TODO: convert to other types
                 DatabaseHelper.TokenizeDatabase(null, ConverterSettings.InputDatabase);
                 ConverterSettings.InputGrid.Add(ConverterSettings.InputDatabase.Tokens);
-                if (0 < ((GPALDatabase)ConverterSettings.InputDatabase).DatabaseSettings.ColumnList.Count)  // no columns means no results
-                    foreach (DatabaseSettings.DatabaseColumn column in ((GPALDatabase)ConverterSettings.InputDatabase).DatabaseSettings.ColumnList)
-                        dbColumns.Add(column.ColumnName);
+                dbColumns.AddRange(((GPALDatabase)ConverterSettings.InputDatabase).DatabaseSettings.ResultColumns);  // no columns means no results
 
                 // Caller-supplied columns override the database's own columns positionally; the database is
                 // just the fallback/backfill, exactly like a file's column list.
@@ -378,7 +375,22 @@ namespace GenerallyPositive
                 if (0 == ConverterSettings.ColumnNames.Count() && 0 < columns.Count)
                     ConverterSettings.ColumnNames.AddRow(new List<string>(columns));
 
-                ConverterSettings.InputDictionary = ConverterHelper.ConvertGridToDictionary(columns, ConverterSettings.InputDatabase.Tokens);
+                // one dictionary for the one input, its rows keyed under GPALKEY and their place, as a grid input's are:
+                // each cell under its column's name, a cell past the names under one made for it
+                Dictionary<object, dynamic> source = new Dictionary<object, dynamic>();
+                foreach (List<string> dbRow in ConverterSettings.InputDatabase.Tokens)
+                {
+                    if (0 < columns.Count)
+                    {
+                        Dictionary<string, string> rowDict = new Dictionary<string, string>();
+                        for (int i = 0; i < dbRow.Count; i++)
+                            rowDict[i < columns.Count ? columns[i] : $"Column{i + 1}"] = dbRow[i];
+                        source[$"GPALKEY{source.Count:D4}"] = rowDict;
+                    }
+                    else
+                        source[$"GPALKEY{source.Count:D4}"] = new List<string>(dbRow);
+                }
+                ConverterSettings.InputDictionary = new List<Dictionary<object, dynamic>> { source };
             }
             else if (null != ConverterSettings.InputGrid && 0 < ConverterSettings.InputGrid.Count)
             {
@@ -596,10 +608,14 @@ namespace GenerallyPositive
                     GPALFileSettings inputFileSettings = null != ConverterSettings.InputFile ? ((IGPALFileInternal)ConverterSettings.InputFile).FileSettings : null;
                     List<string> outputColumnNames = null;
 
-                    if (true == namesGiven)
-                        outputColumnNames = columnNamesGiven[0];
+                    // names set in code on the converter come first, then the output file's, then the input file's own; a
+                    // header line read in fills the columns after them where the rows are written
+                    if (0 < ConverterSettings.ColumnNamesFromCode.Count)
+                        outputColumnNames = ConverterHelper.NamesFromCodeFirst(ConverterSettings.ColumnNamesFromCode,
+                            ConverterHelper.NamesFromCodeFirst(fileIdx < outputFileSettings.ColumnList.Count() && 0 < outputFileSettings.ColumnList[fileIdx].Count ? outputFileSettings.ColumnList[fileIdx] : null,
+                                inputFileSettings?.ColumnNamesFromCode(inputIdx)));
                     else if (fileIdx < outputFileSettings.ColumnList.Count() && 0 < outputFileSettings.ColumnList[fileIdx].Count)
-                        outputColumnNames = outputFileSettings.ColumnList[fileIdx];
+                        outputColumnNames = ConverterHelper.NamesFromCodeFirst(outputFileSettings.ColumnList[fileIdx], inputFileSettings?.ColumnNamesFromCode(inputIdx));
                     else if (null != inputFileSettings && inputIdx < ConverterSettings.InDataFormat.Count
                         && (ConverterHelper.IsDelimitedDataFormat(ConverterSettings.InDataFormat[inputIdx]) || DataFormat.XLSX == ConverterSettings.InDataFormat[inputIdx])
                         && inputIdx < inputFileSettings.ColumnList.Count() && 0 < inputFileSettings.ColumnList[inputIdx].Count)
@@ -611,6 +627,12 @@ namespace GenerallyPositive
                     // record fields, as a csv uses them for its columns
                     List<string> outputFileNames = fileIdx < outputFileSettings.ColumnList.Count() && 0 < outputFileSettings.ColumnList[fileIdx].Count
                         ? outputFileSettings.ColumnList[fileIdx]
+                        : null;
+
+                    // the names set in code that json, yaml and xml write record fields under: the converter's, then the
+                    // output file's. They overrule the first fields' names and leave the fields after them their own
+                    List<string> recordNames = 0 < ConverterSettings.ColumnNamesFromCode.Count || null != outputFileNames
+                        ? ConverterHelper.NamesFromCodeFirst(ConverterSettings.ColumnNamesFromCode, outputFileNames)
                         : null;
 
                     bool inputHasHeaderLine = null != inputFileSettings && inputIdx < inputFileSettings.FirstLineGiven.Count && true == inputFileSettings.FirstLineGiven[inputIdx]
@@ -672,7 +694,11 @@ namespace GenerallyPositive
                                             // a header with fewer names than the widest row gets names made for the other columns
                                             if (true == writeHeader)
                                             {
-                                                List<string> namesWritten = outputColumnNames ?? inputRows[0];
+                                                // names set in code overrule the header line, place by place, and the
+                                                // header line names the columns after them
+                                                List<string> namesWritten = true == inputHasHeaderLine && 0 < inputRows.Rows
+                                                    ? ConverterHelper.UniqueNames(ConverterHelper.NamesFromCodeFirst(outputColumnNames, inputRows[0]), null)
+                                                    : outputColumnNames ?? inputRows[0];
                                                 int widestRow = Enumerable.Range(firstRow, Math.Max(0, inputRows.Rows - firstRow)).Select(rowIdx => inputRows[rowIdx].Count).DefaultIfEmpty(0).Max();
 
                                                 if (namesWritten.Count < widestRow)
@@ -711,6 +737,11 @@ namespace GenerallyPositive
                                                 {
                                                     string line;
                                                     StringBuilder lineBuilder = new StringBuilder();
+                                                    bool headerLineToCome = true == inputHasHeaderLine && null != outputColumnNames;
+
+                                                    // text with no header line given names set in code writes them as its header
+                                                    // when the output writes one, as a file with no header line does
+                                                    bool namesLineToCome = false == inputHasHeaderLine && null != outputColumnNames && true == ConverterSettings.FirstLineIsColumnHeaders;
                                                     while ((line = reader.ReadLine()) != null)
                                                     {
                                                         // a blank line is not a row, as the other outputs read it
@@ -718,6 +749,23 @@ namespace GenerallyPositive
                                                             continue;
                                                         // a quoted token keeps the delimiter inside it; the spaces around tokens are kept
                                                         List<string> tokens = ConverterHelper.SplitRespectingQuotes(line, ConverterSettings.InDelimiter.Value, false);
+
+                                                        // the names set in code overrule the header line, place by place
+                                                        if (true == headerLineToCome)
+                                                        {
+                                                            tokens = ConverterHelper.UniqueNames(ConverterHelper.NamesFromCodeFirst(outputColumnNames, tokens), null);
+                                                            headerLineToCome = false;
+                                                        }
+                                                        else if (true == namesLineToCome)
+                                                        {
+                                                            foreach (string columnName in ConverterHelper.UniqueNames(ConverterHelper.NamesForWidth(outputColumnNames, tokens.Count), null))
+                                                                stringBuilder.Append(ConverterHelper.CreateCSVToken(columnName, ConverterSettings));
+                                                            if (0 < stringBuilder.Length)
+                                                                stringBuilder.Remove(stringBuilder.Length - 1, 1);  // remove trailing delimiter
+                                                            lineBuilder.AppendLine(stringBuilder.ToString());
+                                                            stringBuilder.Clear();
+                                                            namesLineToCome = false;
+                                                        }
                                                         foreach (string str in tokens)
                                                             stringBuilder.Append(ConverterHelper.CreateCSVToken(str, ConverterSettings));   // if these should be wrapped in "", createcsvtoken will do that
                                                         if (0 < stringBuilder.Length)
@@ -811,8 +859,8 @@ namespace GenerallyPositive
                                 // a text null of a csv, xlsx, xml or html file or a grid is a null
                                 if (true == ReadAsText(jsonFormatIdx))
                                     cleanObject = ConverterHelper.TextNullsAsNulls((object)cleanObject);
-                                if (null != outputFileNames)
-                                    cleanObject = NamedRecords((object)cleanObject, outputFileNames, filename);
+                                if (null != recordNames)
+                                    cleanObject = NamedRecords((object)cleanObject, recordNames, filename);
 
                                 var settings = new JsonSerializerSettings
                                 {
@@ -877,6 +925,10 @@ namespace GenerallyPositive
                                 sheetHeaderLines = ConverterSettings.GridHasNamesRow;
                                 sheetHeaderOn = ConverterSettings.FirstLineIsColumnHeaders;
                             }
+                            // names set in code overrule the input's header line, place by place, and the header line
+                            // names the columns after them, as for a csv output
+                            else if (null != outputColumnNames && true == inputHasHeaderLine && null != sheetGrid && 0 < sheetGrid.Rows)
+                                outputColumnGrid.AddRow(ConverterHelper.UniqueNames(ConverterHelper.NamesFromCodeFirst(outputColumnNames, sheetGrid[0]), null));
                             else if (null != outputColumnNames)
                                 outputColumnGrid.AddRow(outputColumnNames);
 
@@ -936,7 +988,7 @@ namespace GenerallyPositive
                                     else if (DataFormat.XML == ConverterSettings.InDataFormat[formatIdx])
                                         ConverterHelper.ConvertDictionaryToXmlElement(content, rootElement, false); // append to rootElement in method
                                     else
-                                        ConverterHelper.ConvertDictionaryToXmlElement(null != outputFileNames ? (Dictionary<object, dynamic>)NamedRecords(content, outputFileNames, filename) : content, rootElement); // append to rootElement in method
+                                        ConverterHelper.ConvertDictionaryToXmlElement(null != recordNames ? (Dictionary<object, dynamic>)NamedRecords(content, recordNames, filename) : content, rootElement); // append to rootElement in method
                                     dictCount++;
                                 }
 
@@ -974,7 +1026,7 @@ namespace GenerallyPositive
                             // A class is written as it is, its members by name. A list or dictionary of the converter's own
                             // dictionaries, such as rows under GPALKEY keys, and a class whose output file names its fields,
                             // are written from the dictionary below, as json writes them
-                            if (null != (object)ConverterSettings.InputClass && null == outputFileNames
+                            if (null != (object)ConverterSettings.InputClass && null == recordNames
                                 && false == ConverterSettings.InputClass is List<Dictionary<object, dynamic>> && false == ConverterSettings.InputClass is Dictionary<object, dynamic>)
                             {
                                 // members are written with their declared names, and a string that reads as a number,
@@ -1181,8 +1233,8 @@ namespace GenerallyPositive
                                 // a text null of a csv, xlsx, xml or html file or a grid is a null
                                 if (true == ReadAsText(yamlFormatIdx))
                                     cleanRoot = ConverterHelper.TextNullsAsNulls((object)cleanRoot);
-                                if (null != outputFileNames)
-                                    cleanRoot = NamedRecords((object)cleanRoot, outputFileNames, filename);
+                                if (null != recordNames)
+                                    cleanRoot = NamedRecords((object)cleanRoot, recordNames, filename);
 
                                 if (true == ConverterHelper.IsEnumerableObject(cleanRoot) && !(cleanRoot is IDictionary) && !(cleanRoot is string))
                                 {
@@ -1298,6 +1350,11 @@ namespace GenerallyPositive
                                                     sheetIdx++;
                                                 }
                                             }
+
+                                            // names set in code overrule the input's header line, place by place, and the header line
+                                            // names the columns after them, as for a csv output
+                                            if (null != outputColumnNames && true == ReferenceEquals(tableNames, outputColumnNames) && true == inputHasHeaderLine && 0 < tableRows.Rows)
+                                                tableNames = ConverterHelper.UniqueNames(ConverterHelper.NamesFromCodeFirst(outputColumnNames, tableRows[0]), null);
 
                                             // the header is on as for a csv output: the output's own setting, else the names given,
                                             // else the input's header line. An output given WithFirstLineIsColumnNames(false) has
@@ -1607,7 +1664,7 @@ namespace GenerallyPositive
             }
             else if (DataFormat.GRID == ConverterSettings.OutDataFormat && null != ConverterSettings.OutputGrid
                      && (null != ConverterSettings.InputFile || true == ConverterSettings.InDataFormat.Contains(DataFormat.GRID)
-                         || 0 < ConverterSettings.InputData.Count))
+                         || 0 < ConverterSettings.InputData.Count || null != ConverterSettings.InputDatabase))
             {
                 // An object or a string given as the input has its rows in its grid too, the rows its csv writes, made
                 // when the object was given or the string was read; filled as a class, the grid took one value per row
@@ -1637,12 +1694,21 @@ namespace GenerallyPositive
                     units.Add(new KeyValuePair<List<string>, List<List<string>>>(recordNames, null != recordNames ? recordRows.Skip(1).ToList() : recordRows));
                 }
 
-                // the rows of a grid as read, its first row the names when the grid has a header line
-                void AddGridUnit(IEnumerable<List<string>> gridRows, bool firstRowNames)
+                // the rows of a grid as read, its first row the names when the grid has a header line, with the names set
+                // in code overruling that line place by place
+                void AddGridUnit(IEnumerable<List<string>> gridRows, bool firstRowNames, List<string> namesFromCode = null)
                 {
                     List<List<string>> unitRows = gridRows.Select(gridRow => new List<string>(gridRow)).ToList();
-                    List<string> unitNames = true == firstRowNames && 0 < unitRows.Count ? unitRows[0] : null;
-                    units.Add(new KeyValuePair<List<string>, List<List<string>>>(unitNames, null != unitNames ? unitRows.Skip(1).ToList() : unitRows));
+                    bool headerRow = true == firstRowNames && 0 < unitRows.Count;
+                    bool namesSetInCode = null != namesFromCode && 0 < namesFromCode.Count;
+                    int widestRow = unitRows.Select(unitRow => unitRow.Count).DefaultIfEmpty(0).Max();
+
+                    // a header row is the names unless names set in code overrule it, place by place; rows with no
+                    // header row are named by the names set in code, with names made past them, and by nothing else
+                    List<string> unitNames = true == headerRow
+                        ? (true == namesSetInCode ? ConverterHelper.UniqueNames(ConverterHelper.NamesFromCodeFirst(namesFromCode, unitRows[0]), null) : unitRows[0])
+                        : (true == namesSetInCode ? ConverterHelper.UniqueNames(ConverterHelper.NamesForWidth(namesFromCode, widestRow), null) : null);
+                    units.Add(new KeyValuePair<List<string>, List<List<string>>>(unitNames, true == headerRow ? unitRows.Skip(1).ToList() : unitRows));
                 }
 
                 if (true == readPerGridFile)
@@ -1670,13 +1736,15 @@ namespace GenerallyPositive
                                     foreach (int sheetRowCount in gridFileSettings.ExcelRowsPerSheet[gridIdx])
                                     {
                                         if (0 < sheetRowCount)
-                                            AddGridUnit(fileGrids[gridIdx].Skip(sheetStart).Take(sheetRowCount), true);
+                                            AddGridUnit(fileGrids[gridIdx].Skip(sheetStart).Take(sheetRowCount), true,
+                                                ConverterHelper.NamesFromCodeFirst(ConverterSettings.ColumnNamesFromCode, gridFileSettings.ColumnNamesFromCode(fileIndex)));
                                         sheetStart += sheetRowCount;
                                     }
                                 }
                             else
                                 foreach (IGPALGrid<string> inGrid in fileGrids)
-                                    AddGridUnit(inGrid, true == fileHeaderLine && DataFormat.XLSX != fileFormat);
+                                    AddGridUnit(inGrid, true == fileHeaderLine && DataFormat.XLSX != fileFormat,
+                                        ConverterHelper.NamesFromCodeFirst(ConverterSettings.ColumnNamesFromCode, gridFileSettings.ColumnNamesFromCode(fileIndex)));
                         }
                         else
                             GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Unable to tokenize input file [{fileIndex + 1}] of [{ConverterSettings.InputFile.Filename}], so its rows are not in the grid. Continuing.", ConverterSettings, GPALObjectType.Other);
@@ -1687,6 +1755,9 @@ namespace GenerallyPositive
                     && (DataFormat.JSON == ConverterSettings.InDataFormat[0] || DataFormat.YAML == ConverterSettings.InDataFormat[0] || DataFormat.XML == ConverterSettings.InDataFormat[0]
                         || DataFormat.HTML == ConverterSettings.InDataFormat[0] || DataFormat.CLASS == ConverterSettings.InDataFormat[0]))
                     AddRecordsUnit(ConverterSettings.InputDictionary[0], ConverterSettings.InDataFormat[0]);
+                // a database's rows, named by the columns read with the names set in code over them
+                else if (null != ConverterSettings.InputDatabase)
+                    AddGridUnit(ConverterSettings.InputDatabase.Tokens, false, ResolveEffectiveColumns(((GPALDatabase)ConverterSettings.InputDatabase).DatabaseSettings.ResultColumns));
                 else
                     foreach (IGPALGrid<string> inGrid in ConverterSettings.InputGrid)
                         AddGridUnit(inGrid, false);
@@ -1812,12 +1883,22 @@ namespace GenerallyPositive
                             HashSet<object> objectsDone = new HashSet<object>(ConverterHelper.ReferenceEqualityComparer.Instance);
                             List<string> givenNames = ConverterSettings.ColumnNames?[0];
 
+                            // an array made new without its records that fill nothing, by the array it replaces, so every
+                            // member that held the same array, such as the copies of a struct, gets the same new one
+                            Dictionary<object, object> arrayMadeNew = new Dictionary<object, object>(ConverterHelper.ReferenceEqualityComparer.Instance);
+
                             // what was read with its records that fill nothing taken out and its back references set; an
-                            // array is made new without them, a struct is given back changed
+                            // array is made new without them, a struct is given back changed. An array or list keeps its
+                            // place when nothing is taken out of it, so members that share it still share it
                             object TakeOutUnfilled(object read, object yaml)
                             {
                                 Type readType = read?.GetType();
-                                if (null == read || (false == readType.IsValueType && false == objectsDone.Add(read)))
+                                if (null != read && true == arrayMadeNew.ContainsKey(read))
+                                {
+                                    read = arrayMadeNew[read];
+                                    readType = null;
+                                }
+                                else if (null == read || (false == readType.IsValueType && false == objectsDone.Add(read)))
                                     readType = null;
                                 else if (yaml is IDictionary && false == readType.IsValueType && false == read is IEnumerable)
                                     objectOfMapping[yaml] = read;
@@ -1846,11 +1927,19 @@ namespace GenerallyPositive
                                         if (false == ConverterHelper.FillsNothing(yamlItem, itemType, givenNames, yamlGraph))
                                             keptItems.Add(TakeOutUnfilled(readItems[itemIdx], yamlItem));
                                     }
-                                    if (read is Array readArray)
+                                    // an array that keeps every item keeps its place, its items set back as a struct
+                                    // item was changed on a copy; one with items taken out is made new
+                                    if (read is Array sameArray && keptItems.Count == sameArray.Length)
+                                    {
+                                        for (int keptIdx = 0; keptIdx < keptItems.Count; keptIdx++)
+                                            sameArray.SetValue(keptItems[keptIdx], keptIdx);
+                                    }
+                                    else if (read is Array readArray)
                                     {
                                         Array keptArray = Array.CreateInstance(readType.GetElementType(), keptItems.Count);
                                         for (int keptIdx = 0; keptIdx < keptItems.Count; keptIdx++)
                                             keptArray.SetValue(keptItems[keptIdx], keptIdx);
+                                        arrayMadeNew[readArray] = keptArray;
                                         read = keptArray;
                                     }
                                     else

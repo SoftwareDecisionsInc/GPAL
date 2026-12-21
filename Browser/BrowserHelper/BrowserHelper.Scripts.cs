@@ -88,35 +88,38 @@ namespace GenerallyPositive.Browser
         {
             dynamic retVal = null;
 
-            try
-            {
-                if (browser.UseOttoMagic)
+            // a browser found gone runs nothing, and that has been reported once
+            if (null == (browser as Browser)?.GoneAt)
+                try
                 {
-                    retVal = browser.MagicHelper.ExecuteJavaScript(executeMe);
+                    if (browser.UseOttoMagic)
+                    {
+                        retVal = browser.MagicHelper.ExecuteJavaScript(executeMe);
+                    }
+                    else if (true == browser.UsePuppeteer)
+                    {
+                        retVal = browser.PuppeteerClient.ExecuteJavaScript(executeMe).WithParameters(args).Execute<object>();
+                        retVal = retVal.result.value;
+                    }
+                    else // selenium
+                    {
+                        IJavaScriptExecutor js = (IJavaScriptExecutor)browser.BrowserDriver;
+                        retVal = js.ExecuteScript(executeMe, args);
+                    }
                 }
-                else if (true == browser.UsePuppeteer)
+                catch (GPALException)
                 {
-                    retVal = browser.PuppeteerClient.ExecuteJavaScript(executeMe).WithParameters(args).Execute<object>();
-                    retVal = retVal.result.value;
+                    throw;
                 }
-                else // selenium
+                catch (Exception ex)
                 {
-                    IJavaScriptExecutor js = (IJavaScriptExecutor)browser.BrowserDriver;
-                    retVal = js.ExecuteScript(executeMe, args);
-                }
-            }
-            catch (GPALException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                // Use this browser's SuppressJavaScriptFailures; a non-Browser argument always publishes.
-                bool suppressed = true == (browser as Browser)?.BrowserSettings.SuppressJavaScriptFailures;
+                    // Use this browser's SuppressJavaScriptFailures; a non-Browser argument always publishes. A browser
+                    // already reported gone has said why every script fails.
+                    bool suppressed = true == (browser as Browser)?.BrowserSettings.SuppressJavaScriptFailures || null != (browser as Browser)?.GoneAt;
 
-                if (false == suppressed)
-                    GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $@"Failed to execute javascript. Continuing.", browser, GPALObjectType.Browser, ex);
-            }
+                    if (false == suppressed)
+                        GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $@"Failed to execute javascript. Continuing.", browser, GPALObjectType.Browser, ex);
+                }
 
             return retVal;
         }
@@ -215,46 +218,51 @@ namespace GenerallyPositive.Browser
         {
             dynamic retVal = null;
 
-            try
-            {
-                if (browser.UseOttoMagic)
-                {
-                    retVal = browser.MagicHelper.ExecuteJavaScript(executeMe);
-                }
-                else if (true == browser.UsePuppeteer)
-                {
-                    if (true == args.Any())
-                        retVal = browser.PuppeteerClient.ExecuteJavaScript(executeMe).WithParameters(args).Execute<object>();
-                    else
-                        retVal = browser.PuppeteerClient.ExecuteJavaScript(executeMe).Execute<object>();
-
-                    // the evaluate reply's result, whole
-                    retVal = ((Newtonsoft.Json.Linq.JObject)retVal.result).ToObject<object>();
-                }
-                else // selenium
-                {
-                    IJavaScriptExecutor js = (IJavaScriptExecutor)browser.BrowserDriver;
-                    if (true == args?.Any())
-                        retVal = js.ExecuteScript(executeMe, args);
-                    else
-                        retVal = js.ExecuteScript(executeMe);
-
-
-                }
-            }
-            catch (GPALException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                // Use this browser's SuppressJavaScriptFailures; a non-Browser argument always publishes.
-                bool suppressed = true == (browser as Browser)?.BrowserSettings.SuppressJavaScriptFailures;
-
-                if (false == suppressed)
-                    GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $@"Failed to execute javascript. Continuing.", browser, GPALObjectType.Browser, ex);
+            // a browser found gone runs nothing, and that has been reported once
+            if (null != (browser as Browser)?.GoneAt)
                 retVal = "fail";
-            }
+            else
+                try
+                {
+                    if (browser.UseOttoMagic)
+                    {
+                        retVal = browser.MagicHelper.ExecuteJavaScript(executeMe);
+                    }
+                    else if (true == browser.UsePuppeteer)
+                    {
+                        if (true == args.Any())
+                            retVal = browser.PuppeteerClient.ExecuteJavaScript(executeMe).WithParameters(args).Execute<object>();
+                        else
+                            retVal = browser.PuppeteerClient.ExecuteJavaScript(executeMe).Execute<object>();
+
+                        // the evaluate reply's result, whole
+                        retVal = ((Newtonsoft.Json.Linq.JObject)retVal.result).ToObject<object>();
+                    }
+                    else // selenium
+                    {
+                        IJavaScriptExecutor js = (IJavaScriptExecutor)browser.BrowserDriver;
+                        if (true == args?.Any())
+                            retVal = js.ExecuteScript(executeMe, args);
+                        else
+                            retVal = js.ExecuteScript(executeMe);
+
+
+                    }
+                }
+                catch (GPALException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    // Use this browser's SuppressJavaScriptFailures; a non-Browser argument always publishes. A browser
+                    // already reported gone has said why every script fails.
+                    bool suppressed = true == (browser as Browser)?.BrowserSettings.SuppressJavaScriptFailures || null != (browser as Browser)?.GoneAt;
+
+                    if (false == suppressed)
+                        GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $@"Failed to execute javascript. Continuing.", browser, GPALObjectType.Browser, ex);
+                    retVal = "fail";
+                }
 
             return UnwrapScriptResult(retVal?.ToString());
         }

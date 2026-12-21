@@ -48,13 +48,14 @@ namespace GenerallyPositive.Browser
             object priorDocument = BrowserHelper.MarkDocument(this);   // the page we are clicking on, to tell later if we left it
 
             // snapshot open handles before the click so we can tell if the click opened a new tab (target=_blank)
-            var handlesBefore = (true == UseSelenium) ? new HashSet<string>(BrowserDriver.WindowHandles) : null;
+            var handlesBefore = (true == UseSelenium && null == GoneAt) ? new HashSet<string>(BrowserDriver.WindowHandles) : null;
 
             // waitfor did not match if returns false, so we have no element to click
             if (true == InAction(WaitTime.Never < CurrentUOW.WaitForInMs))
                 ElementHelper.LeftClick(this, modifierKeys);
 
-            if (true == UseSelenium)
+            // a browser found gone has no tabs to count
+            if (true == UseSelenium && null != handlesBefore)
             {
                 ResolveGhostTabHandle();   // make sure Edge's phantom tab is identified before we count new tabs
 
@@ -199,7 +200,7 @@ namespace GenerallyPositive.Browser
             string priorUrl = BrowserSettings.CurrentURL;
 
             // snapshot open handles before the click so we can tell which tab(s) the middle-click opened
-            var handlesBefore = (true == UseSelenium) ? new HashSet<string>(BrowserDriver.WindowHandles) : null;
+            var handlesBefore = (true == UseSelenium && null == GoneAt) ? new HashSet<string>(BrowserDriver.WindowHandles) : null;
 
             // waitfor did not match if returns false, so we have no element to click
             if (true == InAction(WaitTime.Never < CurrentUOW.WaitForInMs))
@@ -207,7 +208,8 @@ namespace GenerallyPositive.Browser
 
             string currentUrl = GetSetCurrentUrl();
 
-            if (true == UseSelenium)
+            // a browser found gone has no tabs to count
+            if (true == UseSelenium && null != handlesBefore)
             {
                 ResolveGhostTabHandle();   // make sure Edge's phantom tab is identified before we count new tabs
 

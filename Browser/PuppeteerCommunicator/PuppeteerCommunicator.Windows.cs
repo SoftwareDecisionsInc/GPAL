@@ -38,7 +38,22 @@ namespace GenerallyPositive.Browser
         internal async Task<int> TabCount()
         {
             dynamic targets = await SendCommand<dynamic>(DevToolsMethods.TargetGetTargets, new { }, null).ConfigureAwait(false);
-            return ((IEnumerable<dynamic>)targets.targetInfos).Count(t => (string)t.type == "page");
+
+            // no answer once the browser is gone
+            return null == targets?.targetInfos ? 0 : ((IEnumerable<dynamic>)targets.targetInfos).Count(t => (string)t.type == "page");
+        }
+        /// <summary>
+        /// Whether the browser still has a tab, the "page" target with the given id. A tab whose first navigation is
+        /// a download closes itself without an event.
+        /// </summary>
+        /// <param name="targetId">The tab's target id</param>
+        /// <returns>A task that resolves to true when the tab is still open.</returns>
+        internal async Task<bool> TabExists(string targetId)
+        {
+            dynamic targets = await SendCommand<dynamic>(DevToolsMethods.TargetGetTargets, new { }, null).ConfigureAwait(false);
+
+            // no answer once the browser is gone, and then the tab is gone with it
+            return null != targets?.targetInfos && ((IEnumerable<dynamic>)targets.targetInfos).Any(t => (string)t.type == "page" && (string)t.targetId == targetId);
         }
         /// <summary>
         /// Searches every tracked window and tab for one whose underlying CDP target URL contains <paramref name="url"/>,

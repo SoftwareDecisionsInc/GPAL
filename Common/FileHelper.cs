@@ -1588,18 +1588,17 @@ namespace GenerallyPositive
         /// <param name="inputFile">The file being tokenized</param>
         /// <param name="fileIdx">Index of the filename being read</param>
         /// <returns>The column names for this file, as the grid the converter expects</returns>
-        private static IGPALGrid<string> ColumnNamesForFile(GPALFile inputFile, int fileIdx)
+        private static IGPALGrid<string> ColumnNamesForFile(GPALFile inputFile, int fileIdx, List<string> converterNamesFromCode)
         {
-            IGPALGrid<string> columnList = ((IGPALFileInternal)inputFile).FileSettings.ColumnList;
             IGPALGrid<string> retVal = GPAL.GridForType<string>();
 
-            // the file's own column names, or the first list given when one is used for all files
-            List<string> columns = true == ((IGPALFileInternal)inputFile).FileSettings.UseOneHeaderForAllFiles
-                ? ((IEnumerable<List<string>>)columnList).FirstOrDefault(row => 0 < row.Count)
-                : fileIdx < columnList.Count() ? columnList[fileIdx] : null;
+            // the names set on the converter come first, then the file's own names set in code, or the first list given
+            // when one is used for all files. They are read from the settings given, since a workbook's header line is
+            // also kept in the file's column list
+            List<string> columns = ConverterHelper.NamesFromCodeFirst(converterNamesFromCode, ((IGPALFileInternal)inputFile).FileSettings.ColumnNamesFromCode(fileIdx));
 
-            if (null != columns && 0 < columns.Count)
-                retVal.AddRow(new List<string>(columns));
+            if (0 < columns.Count)
+                retVal.AddRow(columns);
 
             return retVal;
         }
@@ -1626,6 +1625,10 @@ namespace GenerallyPositive
             // WithFirstLineHasColumnNames) as a fallback when the GPALFile itself doesn't specify
             // FirstLineIsColumnNames for this file index.
             bool callerFirstLineIsColumnHeaders = myConverterSettings?.InputFirstLineIsColumnHeaders ?? false;
+
+            // the names set in code on the converter, which overrule each file's own names and its header line, place
+            // by place
+            List<string> converterNamesFromCode = myConverterSettings?.ColumnNamesFromCode ?? new List<string>();
 
             // The output format is known when TokenizeFile runs. For delimited input, only the representation the
             // output format uses is kept, so the dictionary, the delimited string and the grid are not all held in
@@ -1659,7 +1662,7 @@ namespace GenerallyPositive
                         ? ((IGPALFileInternal)inputFile).FileSettings.FirstLineIsColumnNames[fileIdx]
                         : callerFirstLineIsColumnHeaders,
                     IgnoreFirstLineColumnHeaders = SettingForFile(((IGPALFileInternal)inputFile).FileSettings.IgnoreFirstLineColumnNames, fileIdx, false),
-                    ColumnNames = inputIsDelimited ? ColumnNamesForFile(inputFile, fileIdx) : new GPALGrid<string>(),
+                    ColumnNames = inputIsDelimited ? ColumnNamesForFile(inputFile, fileIdx, converterNamesFromCode) : new GPALGrid<string>(),
                     ExcelSheetNames = ((IGPALFileInternal)inputFile).FileSettings.ExcelSheetNames,
                     ExcelRowsPerSheet = ((IGPALFileInternal)inputFile).FileSettings.ExcelRowsPerSheet,
                     InputFile = inputFile,
@@ -1920,18 +1923,22 @@ namespace GenerallyPositive
                                             sheetNumber++;
                                             if (myConverterSettings.FirstLineIsColumnHeaders)
                                             {
-                                                // a name the sheet's header line repeats is made its own, as a csv file's is
-                                                colNames = ConverterHelper.UniqueNames(grid[columnHeaders], $"{filename2}] sheet [{sheetName[sheetNumber - 1]}");
+                                                // the names set in code, the converter's then the file's own, overrule the sheet's
+                                                // header line, place by place. A name repeated is made its own, as a csv file's is
+                                                List<string> sheetHeaderNames = ConverterHelper.UniqueNames(grid[columnHeaders], $"{filename2}] sheet [{sheetName[sheetNumber - 1]}");
+                                                colNames = ConverterHelper.UniqueNames(ConverterHelper.NamesFromCodeFirst(ConverterHelper.NamesFromCodeFirst(converterNamesFromCode,
+                                                    ((IGPALFileInternal)inputFile).FileSettings.ColumnNamesFromCode(fileIdx)), sheetHeaderNames), null);
 
                                                 myConverterSettings.ColumnNames.AddRow(colNames);
 
                                                 // the file's first sheet names its columns at the file's own place in the list,
-                                                // unless names were given for it
+                                                // unless names were given for it. The sheet's own header line goes there, not the
+                                                // names set in code, so a later conversion with no names set in code is not given them
                                                 while (((IGPALFileInternal)inputFile).FileSettings.ColumnList.Count() <= fileIdx)
                                                     ((IGPALFileInternal)inputFile).FileSettings.ColumnList.AddRow(new List<string>());
 
                                                 if (0 == ((IGPALFileInternal)inputFile).FileSettings.ColumnList[fileIdx].Count)
-                                                    ((IGPALFileInternal)inputFile).FileSettings.ColumnList[fileIdx].AddRange(colNames);
+                                                    ((IGPALFileInternal)inputFile).FileSettings.ColumnList[fileIdx].AddRange(sheetHeaderNames);
 
                                                 int rowIdx = 0;
 
@@ -1959,7 +1966,7 @@ namespace GenerallyPositive
                                                 // csv file's, and a value past the last name goes under a name made from its
                                                 // column number
                                                 // a name given more than once is made its own, as a csv file's given names are
-                                                List<string> givenNames = ((IEnumerable<List<string>>)ColumnNamesForFile(inputFile, fileIdx)).FirstOrDefault();
+                                                List<string> givenNames = ((IEnumerable<List<string>>)ColumnNamesForFile(inputFile, fileIdx, converterNamesFromCode)).FirstOrDefault();
                                                 if (null != givenNames)
                                                     givenNames = ConverterHelper.UniqueNames(givenNames, $"{filename2}] sheet [{sheetName[sheetNumber - 1]}");
 
@@ -2343,7 +2350,6 @@ namespace GenerallyPositive
             bool saved = false;
             Browser.Browser gpalBrowser = (Browser.Browser)browser;
             int tabsBefore = gpalBrowser.tabsWeOpened;
-            int realTabsBefore = gpalBrowser.RealTabCount();
             string wasOn = browser.CurrentUrl;
 
             GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Saving [{url}] as a page to [{localPath}].", browser, GPALObjectType.Browser);
@@ -2351,11 +2357,9 @@ namespace GenerallyPositive
             browser.NewTab(url);
 
             // A link that is a file never becomes a page in the tab. The engine reports the navigation failed
-            // (Puppeteer's net::ERR_ABORTED), or the browser closes the tab it opened for it, so the real tab count is
-            // back where it was. Either way the tab underneath is not to be read as it. A count of zero is an engine
-            // that cannot count, which says nothing.
-            int realTabsAfter = gpalBrowser.RealTabCount();
-            bool tabClosedItself = 0 < realTabsBefore && 0 < realTabsAfter && realTabsAfter <= realTabsBefore;
+            // (Puppeteer's net::ERR_ABORTED), or the browser closes the tab it opened for it, which GoTo saw by the
+            // tab's id and backed out of. Either way the tab underneath is not to be read as it.
+            bool tabClosedItself = gpalBrowser.NewTabClosedItself;
             bool becameDownload = null != gpalBrowser.NavigationFailedAt || true == tabClosedItself;
 
             // Close the tab only if it is still open; otherwise this would close the workflow's tab.

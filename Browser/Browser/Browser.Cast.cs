@@ -43,7 +43,10 @@ namespace GenerallyPositive.Browser
             SinkName = sinkName;
             GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Casting Tab to [{sinkName}]");
 
-            if (true == UsePuppeteer)
+            // a browser found gone has no tab to cast, and that has been reported once
+            if (null != GoneAt)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped casting the tab: the browser is gone", this, GPALObjectType.Browser);
+            else if (true == UsePuppeteer)
                 PuppeteerClient.CastTab(sinkName).Execute();
             else if (true == UseSelenium)
                 CastTo_Selenium(sinkName, CastMode.Tab);
@@ -64,7 +67,10 @@ namespace GenerallyPositive.Browser
             SinkName = sinkName;
             GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Casting Desktop to [{sinkName}]");
 
-            if (true == UsePuppeteer)
+            // a browser found gone casts nothing, and that has been reported once
+            if (null != GoneAt)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped casting the desktop: the browser is gone", this, GPALObjectType.Browser);
+            else if (true == UsePuppeteer)
                 PuppeteerClient.CastDesktop(sinkName).Execute();
             else if (true == UseSelenium)
                 CastTo_Selenium(sinkName, CastMode.Desktop);
@@ -80,7 +86,8 @@ namespace GenerallyPositive.Browser
         /// <returns>Fluent interface to write your workflow</returns>
         public IAllowBrowserActionOrAnySelector StopCasting()
         {
-            if (false == string.IsNullOrEmpty(SinkName))
+            // a cast from a browser found gone ended with it
+            if (null == GoneAt && false == string.IsNullOrEmpty(SinkName))
             {
                 GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Stopping cast to [{SinkName}]");
 

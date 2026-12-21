@@ -113,27 +113,36 @@ namespace GenerallyPositive.Browser
         /// <param name="text">The text to type into the element.</param>
         /// <param name="delayMs">Delay in milliseconds between characters when the per-character key event path is used; 0 uses a 50 ms default.</param>
         /// <param name="sessionId">CDP session id; the effective session is used if null.</param>
+        /// <param name="writeMode">Overwrite replaces what the element holds, Append adds the text after it and Insert before it.</param>
         /// <returns>Task that resolves to true if the text was successfully filled in, otherwise false.</returns>
         /// <example>
         /// <code>
         /// await communicator.FillIn(inputObjectId, "hello@example.com");
         /// </code>
         /// </example>
-        public async Task<dynamic> FillIn(string objectId, string text, int delayMs = 0, string sessionId = null)
+        public async Task<dynamic> FillIn(string objectId, string text, int delayMs = 0, string sessionId = null, WriteMode writeMode = WriteMode.Overwrite)
         {
             sessionId ??= GetEffectiveSessionId();
+
+            // what the element holds now, read live: a value typed or set by the page is not in its value attribute
+            string before = WriteMode.Overwrite == writeMode ? string.Empty : await GetElementValue(objectId, sessionId).ConfigureAwait(false);
+            string expected = WriteMode.Append == writeMode ? before + text : WriteMode.Insert == writeMode ? text + before : text;
 
             // Input.insertText and key events go to whatever has focus. An element that cannot take focus, such as one
             // that is not rendered, would send its text into the element that still has it, so for that element only
             // the direct fill is tried
             bool focused = await IsElementFocused(objectId, sessionId).ConfigureAwait(false);
 
+            // select it all to replace it, as Ctrl+A would, or put the caret at its end or its start
+            if (true == focused)
+                await PlaceCaret(objectId, writeMode, sessionId).ConfigureAwait(false);
+
             // Input.insertText (faster bulk insert)
-            bool success = true == focused && await TryInsertText(objectId, text, sessionId).ConfigureAwait(false);
+            bool success = true == focused && await TryInsertText(objectId, text, expected, sessionId).ConfigureAwait(false);
 
             // JS direct set + synthetic events
             if (false == success)
-                success = await TryJsDirectFill(objectId, text, sessionId).ConfigureAwait(false);
+                success = await TryJsDirectFill(objectId, expected, sessionId).ConfigureAwait(false);
 
             // Per-char key events (most reliable for validation), once the element has focus
             if (false == success)
@@ -141,7 +150,10 @@ namespace GenerallyPositive.Browser
                 await FocusElement(objectId, sessionId).ConfigureAwait(false);
 
                 if (true == await IsElementFocused(objectId, sessionId).ConfigureAwait(false))
-                    success = await TryTypeWithKeyEvents(objectId, text, delayMs, sessionId).ConfigureAwait(false);
+                {
+                    await PlaceCaret(objectId, writeMode, sessionId).ConfigureAwait(false);
+                    success = await TryTypeWithKeyEvents(objectId, text, expected, delayMs, sessionId).ConfigureAwait(false);
+                }
             }
 
             if (false == success)
@@ -156,10 +168,11 @@ namespace GenerallyPositive.Browser
         /// </summary>
         /// <param name="objectId">Remote object id of the target element.</param>
         /// <param name="text">The text to type, character by character.</param>
+        /// <param name="expected">What the element holds once the text is in.</param>
         /// <param name="delayMs">Inter-character pacing delay in milliseconds. If 0, a small fixed default is used since this path is inherently per-character.</param>
         /// <param name="sessionId">CDP session id to dispatch the key events on.</param>
         /// <returns>Task that resolves to true if the element's value matches the typed text afterwards, otherwise false.</returns>
-        private async Task<bool> TryTypeWithKeyEvents(string objectId, string text, int delayMs, string sessionId)
+        private async Task<bool> TryTypeWithKeyEvents(string objectId, string text, string expected, int delayMs, string sessionId)
         {
             try
             {
@@ -167,7 +180,7 @@ namespace GenerallyPositive.Browser
 
                 // After typing, verify
                 string actualValue = await GetElementValue(objectId, sessionId).ConfigureAwait(false);
-                if (actualValue == text)
+                if (true == SameText(actualValue, expected))
                 {
                     // Final blur to trigger any validation/button enable
                     await BlurElement(objectId, sessionId).ConfigureAwait(false);
@@ -189,7 +202,7 @@ namespace GenerallyPositive.Browser
         /// <param name="text">The text to insert.</param>
         /// <param name="sessionId">CDP session id to dispatch the insert on.</param>
         /// <returns>Task that resolves to true if the element's value matches the inserted text afterwards, otherwise false.</returns>
-        private async Task<bool> TryInsertText(string objectId, string text, string sessionId)
+        private async Task<bool> TryInsertText(string objectId, string text, string expected, string sessionId)
         {
             try
             {
@@ -198,7 +211,7 @@ namespace GenerallyPositive.Browser
 
                 // Verify
                 string actualValue = await GetElementValue(objectId, sessionId).ConfigureAwait(false);
-                if (actualValue == text)
+                if (true == SameText(actualValue, expected))
                 {
                     // Input.insertText fires input but no key events, so a page listening for keyup (to enable a
                     // button, say) never hears the typing. Release the last character's key, as a person's last
@@ -244,16 +257,26 @@ namespace GenerallyPositive.Browser
                 // Set .value through the native setter, then fire input and change
                 var js = @"
                         function(value) {
-                            this.value = value;
+                            // the element type's own setter, not one a framework put on the element: React records a
+                            // value set through its own and then ignores the input event, and puts its old value back
+                            const proto = this instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
+                                        : this instanceof HTMLInputElement ? HTMLInputElement.prototype : null;
+                            const desc = null === proto ? null : Object.getOwnPropertyDescriptor(proto, 'value');
 
-                            // Trigger everything frameworks listen to
-                            const desc = Object.getOwnPropertyDescriptor(this, 'value') || 
-                                          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value') ||
-                                          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
-
-                            // Bypass any framework value setters that block direct assignment
                             if (desc && desc.set) {
                                 desc.set.call(this, value);
+                            } else if (this.isContentEditable) {
+                                // replace the text the way typing would, so a rich editor keeps its own markup
+                                this.focus();
+                                const range = document.createRange();
+                                range.selectNodeContents(this);
+                                const selection = window.getSelection();
+                                selection.removeAllRanges();
+                                selection.addRange(range);
+                                if (false === document.execCommand('insertText', false, value))
+                                    this.innerText = value;
+                            } else {
+                                this.value = value;
                             }
 
                             this.dispatchEvent(new Event('input', { bubbles: true }));
@@ -271,7 +294,7 @@ namespace GenerallyPositive.Browser
 
                 // Verify
                 string actualValue = await GetElementValue(objectId, sessionId).ConfigureAwait(false);
-                if (actualValue == text)
+                if (true == SameText(actualValue, text))
                 {
                     await BlurElement(objectId, sessionId).ConfigureAwait(false);
                     return true;
@@ -297,6 +320,63 @@ namespace GenerallyPositive.Browser
                 objectId,
                 contextId = CurrentContextId,
                 functionDeclaration = "function() { this.focus(); }"
+            }, sessionId).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Whether the text read back is the text wanted, read the way GetElementValue reads an editable element:
+        /// without zero-width characters and without trailing line breaks.
+        /// </summary>
+        /// <param name="actual">The text read back from the element.</param>
+        /// <param name="wanted">The text the element should hold.</param>
+        /// <returns>True when the two are the same once read that way.</returns>
+        private static bool SameText(string actual, string wanted)
+        {
+            return string.Equals(Normalized(actual), Normalized(wanted), StringComparison.Ordinal);
+        }
+
+        // drops what a rich editor adds to its text and GetElementValue leaves out
+        private static string Normalized(string text)
+        {
+            return (text ?? string.Empty).Replace("\u200B", string.Empty).Replace("\uFEFF", string.Empty).TrimEnd('\n');
+        }
+
+        /// <summary>
+        /// Readies the focused element for typing: Overwrite selects everything it holds, the way Ctrl+A would, so the
+        /// typing replaces it; Append puts the caret at its end and Insert at its start. Works on an input or textarea
+        /// and on an editable element.
+        /// </summary>
+        /// <param name="objectId">Remote object id of the target element.</param>
+        /// <param name="writeMode">Where the typing goes.</param>
+        /// <param name="sessionId">CDP session id to evaluate the JavaScript on.</param>
+        private async Task PlaceCaret(string objectId, WriteMode writeMode, string sessionId)
+        {
+            await SendCommand(DevToolsMethods.RuntimeCallFunctionOn, new
+            {
+                objectId,
+                contextId = CurrentContextId,
+                functionDeclaration = @"function(mode) {
+                    if (typeof this.select === 'function') {
+                        if ('Overwrite' === mode) {
+                            this.select();
+                        } else {
+                            // email and number inputs take no caret position; the result is checked after typing
+                            try {
+                                const at = 'Append' === mode ? this.value.length : 0;
+                                this.setSelectionRange(at, at);
+                            } catch (e) { }
+                        }
+                    } else if (this.isContentEditable) {
+                        const range = document.createRange();
+                        range.selectNodeContents(this);
+                        if ('Overwrite' !== mode)
+                            range.collapse('Insert' === mode);
+                        const selection = window.getSelection();
+                        selection.removeAllRanges();
+                        selection.addRange(range);
+                    }
+                }",
+                arguments = new[] { new { value = writeMode.ToString() } }
             }, sessionId).ConfigureAwait(false);
         }
 

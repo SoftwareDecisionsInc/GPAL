@@ -69,6 +69,19 @@ namespace GenerallyPositive
         [Action(Description = "Register the OCR reader from the GPAL.OCR package, which GPAL.OCR needs")]
         public static void RegisterOCRReader(IOCRReader ocrReader) => OCRReader = ocrReader;
 
+        // Database providers by type. SQL Server is built in; GPAL.SQLite, GPAL.MySQL and GPAL.PostgreSQL add theirs,
+        // keeping their libraries out of core.
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<Enums.DatabaseType, DatabaseProvider> DatabaseProviders =
+            new System.Collections.Concurrent.ConcurrentDictionary<Enums.DatabaseType, DatabaseProvider>(
+                new[] { new System.Collections.Generic.KeyValuePair<Enums.DatabaseType, DatabaseProvider>(Enums.DatabaseType.SQLServer, new SqlServerProvider()) });
+
+        [Action(Description = "Register a database provider from a GPAL database package, such as GPAL.SQLite, which WithDatabaseType needs")]
+        public static void RegisterDatabaseProvider(DatabaseProvider databaseProvider) => DatabaseProviders[databaseProvider.DatabaseType] = databaseProvider;
+
+        // the provider registered for a database type; null when its package was not registered
+        internal static DatabaseProvider DatabaseProviderFor(Enums.DatabaseType databaseType) =>
+            DatabaseProviders.TryGetValue(databaseType, out DatabaseProvider retVal) ? retVal : null;
+
         /// <summary>
         /// Reads text from a picture file, a picture, an element or a part of the screen. Needs the GPAL.OCR
         /// package, registered once at startup with GPALOCR.Register().
@@ -111,6 +124,12 @@ namespace GenerallyPositive
 
         [Action(Description = "Register the PDF reader from the GPAL.PDF package, which GPAL.PDF needs")]
         public static void RegisterPDFReader(IPDFReader pdfReader) => PDFReader = pdfReader;
+
+        // PDF writer from the GPAL.PDF package, for RenderTo. Without it, RenderTo writes no PDF and publishes why.
+        internal static IPDFWriter PDFWriter { get; private set; }
+
+        [Action(Description = "Register the PDF writer from the GPAL.PDF package, which GPAL.PDF's RenderTo needs to write a PDF")]
+        public static void RegisterPDFWriter(IPDFWriter pdfWriter) => PDFWriter = pdfWriter;
 
         internal static ImageHelper imageHelper;
         public static IImageHelper ImageHelper
@@ -424,7 +443,7 @@ namespace GenerallyPositive
         /// <returns>Fluent interface to name the PDF</returns>
         public static IAllowPDFInput PDF
         {
-            [Component(Description = "Read a PDF's text and tables, and draw its pages as pictures", Submenu = "Data")]
+            [Component(Description = "Read a PDF's text and tables, draw its pages as pictures, and join PDFs and pictures into one file", Submenu = "Data")]
             get
             {
                 GPALPDFReader pdf = new GPALPDFReader();

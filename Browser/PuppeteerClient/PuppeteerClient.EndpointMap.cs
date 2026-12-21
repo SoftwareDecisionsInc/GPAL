@@ -313,7 +313,7 @@ namespace GenerallyPositive.Browser
                         // Focus instead of clicking. Input.insertText goes to the focused element, and a click needs a
                         // position the element may not be at.
                         await c.FocusElement(element.ElementHandle, s).ConfigureAwait(false);
-                        responses.Add(await c.FillIn(element.ElementHandle, element.Value + text, typingDelay, s).ConfigureAwait(false));
+                        responses.Add(await c.FillIn(element.ElementHandle, text, typingDelay, s, WriteMode.Append).ConfigureAwait(false));
                         /*
                         string selector = !string.IsNullOrEmpty(element.Css) ? element.Css : element.Xpath; ;
                         string expression = $@"
@@ -367,7 +367,7 @@ namespace GenerallyPositive.Browser
                         // Focus instead of clicking. Input.insertText goes to the focused element, and a click needs a
                         // position the element may not be at.
                         await c.FocusElement(element.ElementHandle, s).ConfigureAwait(false);
-                        responses.Add(await c.FillIn(element.ElementHandle, text + element.Value, typingDelay, s).ConfigureAwait(false));
+                        responses.Add(await c.FillIn(element.ElementHandle, text, typingDelay, s, WriteMode.Insert).ConfigureAwait(false));
                         /*
                         string selector = !string.IsNullOrEmpty(element.Css) ? element.Css : element.Xpath; ;
                         string expression = $@"

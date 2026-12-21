@@ -75,7 +75,13 @@ namespace GenerallyPositive.Browser
             var result = await SendCommand<dynamic>(DevToolsMethods.RuntimeCallFunctionOn, new
             {
                 objectId,
-                functionDeclaration = "function() { return this.value; }",
+                // an input or textarea holds a value, even inside an editable region; an editable element holds
+                // text, read without the trailing line break and zero-width characters rich editors keep in it
+                functionDeclaration = @"function() {
+                    if (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement || !this.isContentEditable)
+                        return this.value;
+                    return this.innerText.replace(/[\u200B\uFEFF]/g, '').replace(/\n+$/, '');
+                }",
                 contextId = CurrentContextId,
                 returnByValue = true
             }, sessionId).ConfigureAwait(false);

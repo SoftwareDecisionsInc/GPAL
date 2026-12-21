@@ -660,26 +660,9 @@ namespace GenerallyPositive
 
                 canonicalFieldNames = orderedNames.ToList();
             }
-            if (useUserSuppliedHeaders)
-            {
-                headers = ((IGPALFileInternal)converterSettings.OutputFile).FileSettings.ColumnList[0].ToList();
-
-                // fewer names than the rows have fields: the fields past the names are written under names made for them.
-                // A json, yaml or xml output names its records' fields itself, keeping a nested record or list whole, and
-                // warns of the names it makes, so these columns are not what it writes and are not named in a warning
-                bool outputNamesFields = DataFormat.JSON == converterSettings.OutDataFormat || DataFormat.YAML == converterSettings.OutDataFormat
-                    || DataFormat.XML == converterSettings.OutDataFormat;
-                if (null != canonicalFieldNames && headers.Count < canonicalFieldNames.Count)
-                {
-                    int namedCount = headers.Count;
-                    headers = NamesForWidth(headers, canonicalFieldNames.Count);
-                    if (false == outputNamesFields)
-                        GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{converterSettings.OutputFile.Filename}] has [{namedCount}] column names for [{canonicalFieldNames.Count}] columns, so the others are named [{string.Join(",", headers.Skip(namedCount))}]", converterSettings, GPALObjectType.Converter);
-                }
-            }
-            else
-                headers = canonicalFieldNames;
-
+            // a database read with no rows still names its columns, as its csv with rows does
+            if (0 == input.Count && DataFormat.DATABASE == inputFormat && null != converterSettings.InputDatabase)
+                canonicalFieldNames = new List<string>(((GPALDatabase)converterSettings.InputDatabase).DatabaseSettings.ResultColumns);
             // Records the reader read as lists of values, such as a csv or xlsx file with no header line or a JSON list of
             // lists, flatten to their positions, 0, 1, 2, which name nothing, so they get no header line unless the
             // output gives names. Rows that are each one plain value, such as the items of a JSON list ["x", "y"] or
@@ -691,7 +674,33 @@ namespace GenerallyPositive
                     || (record is IDictionary entries && 0 < entries.Count && entries.Keys.Cast<object>().All(key => true == key?.ToString().StartsWith("GPALKEY"))
                         && entries.Values.Cast<object>().All(value => false == value is IDictionary)));
             bool rowsAreSingleValues = 0 < rows.Count && rows.Count == singleValueRows + valueListRows;
-            bool headersNameColumns = true == useUserSuppliedHeaders || (false == recordsAreValueLists && false == rowsAreSingleValues);
+            bool recordsNameNothing = true == recordsAreValueLists || true == rowsAreSingleValues;
+
+            // Names set in code overrule the records' own field names, place by place: those set on the converter, then
+            // those set on the output file. They are labels, and values are found by place. Records that name nothing, such
+            // as lists of values, have no names of their own past the names set in code, so names are made for those
+            // columns, Column2 for the second. A name repeated is made its own, so no column is lost. A json, yaml or xml
+            // output names its records' fields itself and warns of the names it makes, so these columns are not named in
+            // a warning for it
+            List<string> namesFromCode = NamesFromCodeFirst(converterSettings.ColumnNamesFromCode,
+                true == useUserSuppliedHeaders ? ((IGPALFileInternal)converterSettings.OutputFile).FileSettings.ColumnList[0].ToList() : null);
+            bool useNamesFromCode = 0 < namesFromCode.Count;
+
+            if (true == useNamesFromCode)
+            {
+                int fieldCount = canonicalFieldNames?.Count ?? 0;
+                bool outputNamesFields = DataFormat.JSON == converterSettings.OutDataFormat || DataFormat.YAML == converterSettings.OutDataFormat
+                    || DataFormat.XML == converterSettings.OutDataFormat;
+
+                headers = UniqueNames(true == recordsNameNothing ? NamesForWidth(namesFromCode, fieldCount) : NamesFromCodeFirst(namesFromCode, canonicalFieldNames), null);
+
+                if (true == recordsNameNothing && namesFromCode.Count < fieldCount && false == outputNamesFields)
+                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"{(null != converterSettings.OutputFile ? $"[{converterSettings.OutputFile.Filename}]" : "The output")} has [{namesFromCode.Count}] column names for [{fieldCount}] columns, so the others are named [{string.Join(",", headers.Skip(namesFromCode.Count))}]", converterSettings, GPALObjectType.Converter);
+            }
+            else
+                headers = canonicalFieldNames;
+
+            bool headersNameColumns = true == useNamesFromCode || false == recordsNameNothing;
             // records with no fields name nothing, so they get no header line
             converterSettings.GridHasNamesRow = true == converterSettings.FirstLineIsColumnHeaders && null != headers && 0 < headers.Count && true == headersNameColumns;
 
@@ -726,7 +735,7 @@ namespace GenerallyPositive
                 bool keyedNullRow = keyedNullRows.Contains(rowIndex);
                 for (int i = 0; i < Math.Max(headerCount, null == dict ? 1 : true == keyedNullRow ? 2 : 0); i++)
                 {
-                    string key = useUserSuppliedHeaders ? (null != canonicalFieldNames && i < canonicalFieldNames.Count ? canonicalFieldNames[i] : null) : i < headerCount ? headers[i] : null;
+                    string key = true == useNamesFromCode ? (null != canonicalFieldNames && i < canonicalFieldNames.Count ? canonicalFieldNames[i] : null) : i < headerCount ? headers[i] : null;
                     string value = null == dict || (true == keyedNullRow && false == (null != key && true == dict.ContainsKey(key))) ? NullValue.Instance.ToString()
                         : null != key && true == dict.ContainsKey(key) && null != dict[key] ? dict[key].ToString() : "";
                     sb2.Append(CreateCSVToken(value, converterSettings));
@@ -1118,7 +1127,8 @@ namespace GenerallyPositive
         /// <returns>A new list of the names given followed by the names made.</returns>
         internal static List<string> NamesForWidth(List<string> names, int width)
         {
-            List<string> widened = new List<string>(names);
+            // a null name, such as one WithColumnName(null) set, is no name, so its column gets a name made for it
+            List<string> widened = names.Select((name, colIdx) => name ?? $"Column{colIdx + 1}").ToList();
 
             for (int colIdx = names.Count; colIdx < width; colIdx++)
             {
@@ -1134,6 +1144,27 @@ namespace GenerallyPositive
             }
 
             return widened;
+        }
+
+        /// <summary>
+        /// The column names set in code laid over the names the input carries, such as a header line or a record's field
+        /// names: what is set in code overrules what is read in, so each place a name is set in code takes it, and the
+        /// input's own names fill the places after. Set in code: Item; read in: Name, Qty; the columns are Item, Qty.
+        /// </summary>
+        /// <param name="namesFromCode">The names set in code, or null for none. A null name in it is no name, so the
+        /// name read in keeps its place.</param>
+        /// <param name="namesReadIn">The names the input carries, or null for none.</param>
+        /// <returns>A new list, as long as the longer of the two.</returns>
+        internal static List<string> NamesFromCodeFirst(List<string> namesFromCode, List<string> namesReadIn)
+        {
+            List<string> fromCode = namesFromCode ?? new List<string>();
+            List<string> readIn = namesReadIn ?? new List<string>();
+
+            return Enumerable.Range(0, Math.Max(fromCode.Count, readIn.Count))
+                .Select(colIdx => colIdx < fromCode.Count && null != fromCode[colIdx]
+                    ? fromCode[colIdx]
+                    : (colIdx < readIn.Count ? readIn[colIdx] ?? string.Empty : string.Empty))
+                .ToList();
         }
 
         /// <summary>
@@ -1348,7 +1379,12 @@ namespace GenerallyPositive
                         firstLineRead = true;
                         if (converterSettings?.FirstLineIsColumnHeaders == true)
                         {
-                            headers = UniqueNames(tokens, filename ?? "the input");
+                            // the names set in code for this input overrule the header line, place by place, and the
+                            // header line names the columns after them
+                            List<string> namesFromCode = null != converterSettings.ColumnNames && 0 < converterSettings.ColumnNames.Count()
+                                ? converterSettings.ColumnNames[0]
+                                : null;
+                            headers = UniqueNames(NamesFromCodeFirst(namesFromCode, tokens), filename ?? "the input");
                             lineNumber += rowSegments;
                             continue; // skip header row
                         }

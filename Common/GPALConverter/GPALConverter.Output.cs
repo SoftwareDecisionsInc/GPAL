@@ -738,6 +738,12 @@ namespace GenerallyPositive
             if (null != columns && 0 < columns.Count)
                 to.ColumnList.AddRow(new List<string>(columns));
 
+            // the names set in code for the file are recorded as given, without rebuilding the lists set above, so the
+            // one file's names set in code are found as the whole GPALFile's were
+            List<string> namesFromCode = from.ColumnNamesFromCode(fileIdx);
+            if (null != namesFromCode)
+                to.GivenInCurrentUnit(nameof(GPALFileSettings.ColumnList)).Add(namesFromCode);
+
             to.UseOneHeaderForAllFiles = from.UseOneHeaderForAllFiles;
 
             return one;

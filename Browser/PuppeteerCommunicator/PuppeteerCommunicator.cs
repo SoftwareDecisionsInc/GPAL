@@ -107,6 +107,12 @@ namespace GenerallyPositive.Browser
         /// Queue of WindowSession objects, one per open browser window/context.
         /// </summary>
         internal ConcurrentQueue<WindowSession> _windowSessionsQueue { get; set; } = new ConcurrentQueue<WindowSession>();
+
+        /// <summary>
+        /// Whether any window GPAL is attached to still has a tab. A tab closed from outside leaves its window in the
+        /// queue with no tabs, so an empty queue alone does not tell.
+        /// </summary>
+        internal bool HasTabs => _windowSessionsQueue.Any(window => false == (window.TabQueue?.IsEmpty ?? true));
         // Held while a method reads the window and tab queues and writes a rebuilt copy back. A new tab is reported
         // by NewTab and by the targetCreated event on another thread; without it one rebuild overwrites the other and
         // a closed tab comes back.
@@ -569,6 +575,10 @@ namespace GenerallyPositive.Browser
             if (true == inExit)
                 return null;
 
+            // a browser found gone was ended by GPAL, which reported it once; nothing is sent and nothing answers
+            if (true == Closed && null != Browser?.GoneAt)
+                return null;
+
             if (true == Closed)
                 throw new GPALException($"{GPAL.MyMethodName()}: The browser was closed, so there is nothing left to send [{method}] to");
 
@@ -639,20 +649,15 @@ namespace GenerallyPositive.Browser
                 return CheckNetworkIdle();
             }
 
+            // The browser process has exited. It is marked gone, with one error, its leftover processes are ended, and
+            // from here on every command answers nothing at once (inExit), so the rest of the workflow finishes quickly
+            // rather than ending the program.
             if (true == Browser?.Process?.HasExited)
             {
-                string msg = "The browser process has exited, so there is nothing left to send a command to";
+                inExit = true;
+                Browser.MarkGone("The browser process has exited");
 
-                GPAL.PublishSimpleEvent(GPALEventType.ERROR, msg, this, GPALObjectType.PuppeteerCommunicator);
-
-                if (false == inExit)
-                {
-                    inExit = true;
-                    BrowserHelper.KillAllRunningProcesses(Browser);
-                }
-
-                // Kill the browser processes, then throw.
-                throw new GPALException($"{GPAL.MyMethodName()}: {msg}");
+                return null;
             }
             else if (false == _usePipes && (_webSocket == null || _webSocket.State != WebSocketState.Open))
             {

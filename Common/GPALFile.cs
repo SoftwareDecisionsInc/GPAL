@@ -521,7 +521,7 @@ namespace GenerallyPositive
         /// <param name="nextFilename">The filename Next worked out</param>
         /// <param name="fileIdx">The place in <see cref="Filenames"/> of the filename it came from</param>
         /// <returns>The file for the filename, with that file's settings</returns>
-        private GPALFile WithSettingsOf(string nextFilename, int fileIdx)
+        internal GPALFile WithSettingsOf(string nextFilename, int fileIdx)
         {
             GPALFileSettings settings = ((IGPALFileInternal)this).FileSettings;
             GPALFile nextFile = nextFilename;

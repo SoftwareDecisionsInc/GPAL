@@ -93,7 +93,7 @@ namespace GenerallyPositive.Browser
         /// </example>
         /// <param name="sitemapUrl">The sitemap to read</param>
         /// <returns>Fluent interface to write your workflow</returns>
-        public IAllowBrowserActionOrAnySelector WithSitemap(GPALUrl sitemapUrl)
+        public IAllowSiteMapUrls WithSitemap(GPALUrl sitemapUrl)
         {
             _namedSitemap = sitemapUrl?.Url;
             return this;

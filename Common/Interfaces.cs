@@ -70,6 +70,7 @@ namespace GenerallyPositive
         IAllowSelectorSettings WithSearchForSelector(bool trueFalse = true);
         IAllowSelectorSettings WithHardware { [Settings(Description = "Use hardware emulation to interact with this element [mouse/keyboard]")] get; }
         IAllowSelectorSettings WithJavaScript { [Settings(Description = "Use javascript injection to interact with this element")] get; }
+        IAllowSelectorSettings WithTrusted { [Settings(Description = "Use trusted input to interact with this element [OttoMagic; Puppeteer and Selenium input already is]")] get; }
         IAllowSelectorSettings WithSelenium { [Settings(Description = "Use selenium to interact with this element [default]")] get; }
         [Settings(Description = "Smoothly move mouse to interact with this element [instead of jump to]. Implies .WithHardware")]
         IAllowSelectorSettings WithSimulateMouse(bool moveWithArc = false);
@@ -246,12 +247,12 @@ namespace GenerallyPositive
     { }
     public interface IAllowPDFInput
     {
-        [Settings(Description = "The PDF file to read")]
+        [Settings(Description = "A PDF file to read; call it again to add more, worked on in order. RenderTo to a .pdf also takes pictures")]
         IAllowPDFSettings WithInput(GPALFile file);
     }
     public interface IAllowPDFSettings : IAllowPDFInput
     {
-        [Settings(Description = "The page to read, counted from 1. Every page when not set")]
+        [Settings(Description = "The page to read in each input, counted from 1. Every page when not set")]
         IAllowPDFSettings WithPage(int page);
         [Settings(Description = "The resolution pages are drawn at, 72 to 600. 300 when not set")]
         IAllowPDFSettings WithDPI(int dpi);
@@ -263,27 +264,41 @@ namespace GenerallyPositive
         IGPALPDF SaveTo(ref System.Drawing.Bitmap page);
         [Action(Description = "The pages drawn as picture files, one per page, the format from the extension")]
         IGPALPDF SaveTo(GPALFile file);
+        [Action(Description = "Every input gathered into one file, the format from the extension: one PDF of the PDFs and pictures, one tif a page to a frame, one tall picture, or one text file")]
+        IGPALPDF RenderTo(GPALFile file);
     }
     #endregion <PDF Interfaces>
     #region <Database Interfaces>
-    public interface IGPALDatabase : IAllowDatabaseSettings, IAllowParameterLength, IAllowPrecsionScaleAndSettings, IAllowParametersAndActions
+    public interface IGPALDatabase : IAllowDatabaseSettings, IAllowParameterLength, IAllowPrecsionScaleAndSettings, IAllowOutputAndSettings, IAllowParametersAndActions
         , IAllowParametersAndUsing, IAllowParametersAndInto, IAllowDatabaseExecute, IAllowToGPALObject<IGPALDatabase>, System.IDisposable
     {
         IGPALGrid<string> Tokens { [Data(Description = "The rows/columns returned from the database")] get; }
     }
-    public interface IAllowParameterLength { [Settings(Description = "The length of the last parameter named", Submenu = "Parameters")] IAllowDatabaseSettings WithParameterLength(int columnLength); };
+    public interface IAllowParameterLength { [Settings(Description = "The length of the last parameter named", Submenu = "Parameters")] IAllowOutputAndSettings WithParameterLength(int columnLength); };
     public interface IAllowColumnPrecision { [Settings(Description = "The precision of the last parameter named", Submenu = "Parameters")] IAllowPrecsionScaleAndSettings WithParameterPrecision(int columnPrecision); };
     public interface IAllowColumnScale { [Settings(Description = "The scale of the last parameter named", Submenu = "Parameters")] IAllowPrecsionScaleAndSettings WithParameterScale(int columnScale); };
     public interface IAllowPrecsionScaleAndSettings : IAllowDatabaseSettings
         , IAllowColumnPrecision
         , IAllowColumnScale
+        , IAllowDatabaseOutput
     { }
+    /// <summary>
+    /// What a parameter just defined leads to: AsOutput, or any other database setting.
+    /// </summary>
+    public interface IAllowOutputAndSettings : IAllowDatabaseSettings
+        , IAllowDatabaseOutput
+    { }
+    public interface IAllowDatabaseOutput
+    {
+        [Settings(Description = "The stored procedure hands a value back through the last parameter named, filled in each time it runs", Submenu = "Parameters")]
+        IAllowDatabaseSettings AsOutput(out DatabaseOutput output);
+    }
     public interface IAllowDatabaseExecute
     {
         [Fluent(Description = "Per-statement breakdown (via SqlCommand.StatementCompleted) instead of the single aggregate count")]
         IAllowParametersAndActions Execute(out int rowCount);
-        /// <summary>Per-statement breakdown (via SqlCommand.StatementCompleted) instead of the single aggregate count.</summary>
-        [Fluent(Description = "Per-statement breakdown (via SqlCommand.StatementCompleted) instead of the single aggregate count")]
+        /// <summary>The rows each statement changed on SQL Server; on other databases, the rows each run changed, one count per row written.</summary>
+        [Fluent(Description = "The rows each statement changed on SQL Server, or each run on other databases, instead of the single aggregate count")]
         IAllowParametersAndActions Execute(out List<int> rowCountsPerStatement);
     }
     /// <summary>
@@ -313,7 +328,9 @@ namespace GenerallyPositive
         IAllowDatabaseSettings WithConnectionString(string connectionString);
         [Settings(Description = "How long a command may run before the provider gives up. [the provider's own default]", Submenu = "Connection")]
         IAllowDatabaseSettings WithCommandTimeout([Seconds] int timeoutInSeconds);
-        [Action(Description = "Close the connection and roll back a transaction still open on it. The database can be used again after.")]
+        [Action(Description = "Keep one connection open for every call until Close, so a temp table or session variable carries from one call to the next")]
+        IAllowDatabaseSettings Open();
+        [Action(Description = "Close the connection, end Open, and roll back a transaction still open on it. The database can be used again after.")]
         IAllowDatabaseSettings Close();
         [Settings(Description = "Set the username used to connect to the database", Submenu = "Connection")]
         IAllowDatabaseSettings WithUsername(string userName);
@@ -323,32 +340,36 @@ namespace GenerallyPositive
         IAllowDatabaseSettings WithServerName(string serverName);
         [Settings(Description = "Set the database instance name", Submenu = "Connection")]
         IAllowDatabaseSettings WithDatabaseName(string databaseName);
-        [Settings(Description = "Set the type of database GPAL is interacting with", Submenu = "Connection")]
+        [Settings(Description = "Set the type of database GPAL is interacting with; SQL Server when none is set", Submenu = "Connection")]
         IAllowDatabaseSettings WithDatabaseType(DatabaseType databaseType);
         [Settings(Description = "Set the table name to query for input", Submenu = "SQL")]
         IAllowDatabaseSettings WithTableName(string tableName);
+        [Settings(Description = "A column Update and Delete match rows on, so they build their own statement from the table name and parameters. Name each column of a key made of several", Submenu = "SQL")]
+        IAllowDatabaseSettings WithKeyColumn(string keyColumn);
         [Settings(Description = "The SQL command to execute for the input data grid (tokens)", Submenu = "SQL")]
         IAllowDatabaseSettings WithSQLCommand(string sqlCommand);
         [Settings(Description = "The stored procedure to execute for the input data grid (tokens)", Submenu = "SQL")]
         IAllowDatabaseSettings WithStoredProcedure(string storedProcedure);
+        [Settings(Description = "The stored procedure's return value, filled in each time it runs. SQL Server only; MySQL and PostgreSQL procedures have none", Submenu = "Parameters")]
+        IAllowDatabaseSettings WithReturnValue(out DatabaseOutput returnValue);
         [Settings(Description = "Add a parameter name to the parameter names list", Submenu = "Parameters")]
         IAllowDatabaseSettings WithParameterName(string parameterName);
         [Settings(Description = "Define a DateTime column", Submenu = "Parameters")]
-        IAllowDatabaseSettings WithDatetimeParameter(string parameterName);
+        IAllowOutputAndSettings WithDatetimeParameter(string parameterName);
         [Settings(Description = "Define a Time column", Submenu = "Parameters")]
-        IAllowDatabaseSettings WithTimeParameter(string parameterName);
+        IAllowOutputAndSettings WithTimeParameter(string parameterName);
         [Settings(Description = "Define a Timestamp column", Submenu = "Parameters")]
-        IAllowDatabaseSettings WithTimestampParameter(string parameterName);
+        IAllowOutputAndSettings WithTimestampParameter(string parameterName);
         [Settings(Description = "Define a Decimal column", Submenu = "Parameters")]
         IAllowPrecsionScaleAndSettings WithDecimalParameter(string parameterName);
         [Settings(Description = "Define a Float column [Double/Real]", Submenu = "Parameters")]
-        IAllowDatabaseSettings WithFloatParameter(string parameterName);
+        IAllowOutputAndSettings WithFloatParameter(string parameterName);
         [Settings(Description = "Define an Image column", Submenu = "Parameters")]
         IAllowDatabaseSettings WithImageParameter(string parameterName);
         [Settings(Description = "Define an Integer column", Submenu = "Parameters")]
-        IAllowDatabaseSettings WithIntegerParameter(string parameterName);
+        IAllowOutputAndSettings WithIntegerParameter(string parameterName);
         [Settings(Description = "Define a Money column", Submenu = "Parameters")]
-        IAllowDatabaseSettings WithMoneyParameter(string parameterName);
+        IAllowOutputAndSettings WithMoneyParameter(string parameterName);
         [Settings(Description = "Define a VarChar column", Submenu = "Parameters")]
         IAllowParameterLength WithVarCharParameter(string parameterName);
         [Settings(Description = "Define an NVarChar column", Submenu = "Parameters")]
@@ -380,11 +401,11 @@ namespace GenerallyPositive
     }
     public interface IAllowDatabaseInto
     {
-        [Action(Description = "Reads a single value: the first column of the first row, without building a grid around it")]
+        [Action(Description = "Reads the rows into a grid of text, every result set's rows one after another")]
         IAllowDatabaseGridSettings SaveTo(out IGPALGrid<string> dataGrid);
-        [Action(Description = "Reads a single value: the first column of the first row, without building a grid around it")]
+        [Action(Description = "Reads the first result set into a DataTable")]
         IAllowDatabaseSettings SaveTo(out System.Data.DataTable dataTable);
-        [Action(Description = "Reads a single value: the first column of the first row, without building a grid around it")]
+        [Action(Description = "Reads every result set into a DataSet, one table each")]
         IAllowDatabaseSettings SaveTo(out System.Data.DataSet dataSet);
         [Action(Description = "Reads a single value: the first column of the first row, without building a grid around it")]
         IAllowDatabaseSettings SaveTo(out string value);
@@ -538,9 +559,9 @@ namespace GenerallyPositive
     {
         // No methods, placeholder for Into completion
         [Action(Description = "Fetches a new access token for ServiceType using the credentials/configuration supplied so far, and stores it in AccessToken/IssueTime/ExpiresIn")]
-        void FetchAccessToken(out string accessToken);
+        ICredentials FetchAccessToken(out string accessToken);
         [Action(Description = "Makes the one-time code an authenticator app would show right now for the secret set with WithOtpSecret")]
-        void GetOtpCode(out string code);
+        ICredentials GetOtpCode(out string code);
     }
 
     public interface ICredentials : IAllowCredentialServiceType, IAllowCredentialMethod, IAllowClientSecret, IAllowUsernameOrKey, IAllowCredentialsPassword, IAllowOAuthClient, IAllowCredentialSettings, IAllowGetCredentials, IAllowKeyFromApiEndpoint
@@ -673,15 +694,8 @@ namespace GenerallyPositive
         IAllowConverterInputAndActions SaveTo(GPALFile outputFile);
         [Action(Description = "Fill this object's properties from the converted data")]
         IAllowConverterInputAndActions SaveTo<T>(ref T outputClass);
-        // RenderTo is not built. Commented out until implemented.
-        //[Action(Description = "")]
-        //IAllowConverterInputAndActions RenderTo(IGPALDatabase outputDatabase);
-        //[Action(Description = "")]
-        //IAllowConverterInputAndActions RenderTo(string outputData);
-        //[Action(Description = "")]
-        //IAllowConverterInputAndActions RenderTo(GPALFile outputFile);
-        //[Action(Description = "")]
-        //IAllowConverterInputAndActions RenderToClass(out dynamic outputClass);
+        [Action(Description = "Lay the input out for people in one file, the format from the extension: an HTML report, a PDF of it, markdown or a text table")]
+        IAllowConverterInputAndActions RenderTo(GPALFile outputFile);
         [Action(Description ="Pretty print the input to a new string.")]
         IAllowConverterInputAndActions PrettyPrintTo(out string outputData);
     }
@@ -879,10 +893,10 @@ namespace GenerallyPositive
         string POPServerName { [Data(Description = "The POP server mail is read from, null when an IMAP server is the one named")] get; }
         int POPPortNum { [Data(Description = "The port used to reach POPServerName")] get; }
         string FromAddress { [Data(Description = "The address messages are sent from, as text, with the display name when there is one")] get; }
-        // when the last Send went out. null says it did not, and LastError says why
-        DateTime? Sent { [Data(Description = "When the last Send went out, null when it did not")] get; }
-        // why the last Send or Receive failed, or null when it did not
-        GPALMail.MailError LastError { [Data(Description = "The last failure, or null when the last call did not fail")] get; }
+        [Obsolete("Use Send(out MailResult). Removed in 2.0.")]
+        DateTime? Sent { get; }
+        [Obsolete("Use Send(out MailResult) or Receive(out MailResult). Removed in 2.0.")]
+        GPALMail.MailError LastError { get; }
     }
     public interface IAllowEmailServerSettings : IAllowToGPALObject<IGPALMail>
     {
@@ -911,10 +925,14 @@ namespace GenerallyPositive
     {
         [Action(Description = "Send the message the envelope settings built")]
         IAllowEmailEnvelopeAndActions Send();
+        [Action(Description = "Send the message the envelope settings built and hand back when it went out, or why it did not")]
+        IAllowEmailEnvelopeAndActions Send(out MailResult sent);
         [Action(Description = "Read waiting mail from the IMAP or POP server")]
         IAllowEmailEnvelopeAndActions Receive();
         [Action(Description = "Read the mail and hand back the messages")]
         IAllowEmailEnvelopeAndActions Receive(out List<ReceivedEmail> receivedEmails);
+        [Action(Description = "Read the mail and hand back the messages, or why none could be read")]
+        IAllowEmailEnvelopeAndActions Receive(out MailResult received);
         [Action(Description = "Write every attachment on every message received into the given directory")]
         IAllowEmailEnvelopeAndActions SaveTo(GPALFile directory);
         [Action(Description = "Mark every message Receive collected as read on the server, in one connection. IMAP only.")]
@@ -1046,9 +1064,11 @@ namespace GenerallyPositive
     {
         [Settings(Description = "The command RunCommand runs on the server")]
         TNext WithCommand(string command);
-        [Action(Description = "Run the command on the server; its exit code is on LastExitCode")]
+        [Action(Description = "Run the command on the server and hand back what it wrote to its output and its error output, and its exit code")]
+        TNext RunCommand(out CommandResult result);
+        [Obsolete("Use RunCommand(out CommandResult). Removed in 2.0.")]
         TNext RunCommand();
-        [Action(Description = "Run the command on the server and hand back what it wrote; its exit code is on LastExitCode")]
+        [Obsolete("Use RunCommand(out CommandResult). Removed in 2.0.")]
         TNext RunCommand(out string output);
     }
     // What every GPAL.Network object reports after an action
@@ -1096,60 +1116,58 @@ namespace GenerallyPositive
     public interface IGPALSSH : IAllowSSHSettingsAndActions, IGPALRemote
     {
         string HostKeyFingerprint { [Data(Description = "The fingerprint of the host key the server offered on the last connection")] get; }
-        int? LastExitCode { [Data(Description = "The exit code of the last command, null when it did not run or the server sent none")] get; }
+        [Obsolete("Use RunCommand(out CommandResult). Removed in 2.0.")]
+        int? LastExitCode { get; }
     }
     public interface IAllowCertificateSettingsAndActions : IAllowHostSetting<IAllowCertificateSettingsAndActions>
         , IAllowPortSetting<IAllowCertificateSettingsAndActions>
         , IAllowNetworkTimeout<IAllowCertificateSettingsAndActions>
         , IAllowToGPALObject<IGPALCertificate>
     {
-        [Action(Description = "Connect over TLS and read the certificate the server offers: its dates, issuer, names and chain; the result is on LastResult")]
-        IAllowCertificateSettingsAndActions CheckCertificate();
         [Action(Description = "Connect over TLS and hand back the certificate the server offers: its dates, issuer, names and chain")]
         IAllowCertificateSettingsAndActions CheckCertificate(out CertificateResult certificate);
-        [Obsolete("Use CheckCertificate. Check is removed in 2.0.")]
+        [Obsolete("Use CheckCertificate(out CertificateResult). Removed in 2.0.")]
         IAllowCertificateSettingsAndActions Check();
-        [Obsolete("Use CheckCertificate. Check is removed in 2.0.")]
+        [Obsolete("Use CheckCertificate(out CertificateResult). Removed in 2.0.")]
         IAllowCertificateSettingsAndActions Check(out CertificateResult certificate);
     }
     public interface IGPALCertificate : IAllowCertificateSettingsAndActions, IGPALRemote
     {
-        CertificateResult LastResult { [Data(Description = "The certificate the last check read, null when it read none")] get; }
+        [Obsolete("Use CheckCertificate(out CertificateResult). Removed in 2.0.")]
+        CertificateResult LastResult { get; }
     }
     public interface IAllowPingSettingsAndActions : IAllowHostSetting<IAllowPingSettingsAndActions>
         , IAllowNetworkTimeout<IAllowPingSettingsAndActions>
         , IAllowToGPALObject<IGPALPing>
     {
-        [Action(Description = "Ping the server once and wait for its reply; the result is on LastResult")]
-        IAllowPingSettingsAndActions Ping();
         [Action(Description = "Ping the server once and hand back whether it replied and how long it took")]
         IAllowPingSettingsAndActions Ping(out PingResult reply);
-        [Obsolete("Use Ping. Check is removed in 2.0.")]
+        [Obsolete("Use Ping(out PingResult). Removed in 2.0.")]
         IAllowPingSettingsAndActions Check();
-        [Obsolete("Use Ping. Check is removed in 2.0.")]
+        [Obsolete("Use Ping(out PingResult). Removed in 2.0.")]
         IAllowPingSettingsAndActions Check(out PingResult reply);
     }
     public interface IGPALPing : IAllowPingSettingsAndActions, IGPALHost
     {
-        PingResult LastResult { [Data(Description = "The reply to the last ping, null when none was sent")] get; }
+        [Obsolete("Use Ping(out PingResult). Removed in 2.0.")]
+        PingResult LastResult { get; }
     }
     public interface IAllowPortSettingsAndActions : IAllowHostSetting<IAllowPortSettingsAndActions>
         , IAllowPortSetting<IAllowPortSettingsAndActions>
         , IAllowNetworkTimeout<IAllowPortSettingsAndActions>
         , IAllowToGPALObject<IGPALPort>
     {
-        [Action(Description = "Open a TCP connection to the port and close it; the result is on LastResult")]
-        IAllowPortSettingsAndActions CheckPort();
         [Action(Description = "Open a TCP connection to the port, close it, and hand back whether it opened and how long it took")]
         IAllowPortSettingsAndActions CheckPort(out PortResult port);
-        [Obsolete("Use CheckPort. Check is removed in 2.0.")]
+        [Obsolete("Use CheckPort(out PortResult). Removed in 2.0.")]
         IAllowPortSettingsAndActions Check();
-        [Obsolete("Use CheckPort. Check is removed in 2.0.")]
+        [Obsolete("Use CheckPort(out PortResult). Removed in 2.0.")]
         IAllowPortSettingsAndActions Check(out PortResult port);
     }
     public interface IGPALPort : IAllowPortSettingsAndActions, IGPALRemote
     {
-        PortResult LastResult { [Data(Description = "What the last check found, null when none ran")] get; }
+        [Obsolete("Use CheckPort(out PortResult). Removed in 2.0.")]
+        PortResult LastResult { get; }
     }
     #endregion <Network>
     #region Logger
@@ -1349,6 +1367,8 @@ namespace GenerallyPositive
         IAllowRESTEndpointDetails WithName(string name);
         [Action(Description = "List the endpoints the loaded OpenAPI description offers")]
         IAllowRESTEndpointDetails ListOpenAPIEndPoints();
+        [Action(Description = "Hand back the endpoints the loaded OpenAPI description offers, each as its verb and path")]
+        IAllowRESTEndpointDetails ListOpenAPIEndPoints(out List<string> endpoints);
     }
 
     public interface IAllowRESTParametersOrExecution : IAllowRESTParameters, IAllowRESTExecution, IAllowRESTScrollElement, IAllowCheckNetworkIdleOrExecution, IAllowRestMethods
@@ -1741,6 +1761,8 @@ namespace GenerallyPositive
         IAllowRESTExecution ElementFromPoint(string elementId, int x, int y);
         IAllowRESTExecution TrustedLeftClick(int x, int y, int holdMs = 0);
         IAllowRESTExecution TrustedMiddleClick(int x, int y, int holdMs = 0);
+        IAllowRESTExecution TrustedType(string text, WriteMode writeMode);
+        IAllowRESTExecution TrustedKey(byte vkcode);
         [Data(Description = "Gets the attribute hash of an element", Submenu = "Element")]
         IAllowRESTExecution GetElementAttributeHash(string elementId);
         [Action(Description = "The HTML of the page", Submenu = "Page")]
@@ -2029,10 +2051,20 @@ namespace GenerallyPositive
     public interface IAllowWhen
     {
         [Fluent(Description = "Runs the 'When' action step immediately")]
-        IAllowAnd When(Action step);
-        IAllowAnd When<T1>(Action<T1> step, T1 arg1);
-        IAllowAnd When<T1, T2>(Action<T1, T2> step, T1 arg1, T2 arg2);
-        IAllowAnd When<T1, T2, T3>(Action<T1, T2, T3> step, T1 arg1, T2 arg2, T3 arg3);
+        IAllowThen When(Action step);
+        IAllowThen When<T1>(Action<T1> step, T1 arg1);
+        IAllowThen When<T1, T2>(Action<T1, T2> step, T1 arg1, T2 arg2);
+        IAllowThen When<T1, T2, T3>(Action<T1, T2, T3> step, T1 arg1, T2 arg2, T3 arg3);
+        [Fluent(Description = "Runs another 'Given' step as 'And' immediately")]
+        IAllowWhen And(Action step);
+        IAllowWhen And<T1>(Action<T1> step, T1 arg1);
+        IAllowWhen And<T1, T2>(Action<T1, T2> step, T1 arg1, T2 arg2);
+        IAllowWhen And<T1, T2, T3>(Action<T1, T2, T3> step, T1 arg1, T2 arg2, T3 arg3);
+        [Fluent(Description = "Runs another 'Given' step as 'But' immediately")]
+        IAllowWhen But(Action step);
+        IAllowWhen But<T1>(Action<T1> step, T1 arg1);
+        IAllowWhen But<T1, T2>(Action<T1, T2> step, T1 arg1, T2 arg2);
+        IAllowWhen But<T1, T2, T3>(Action<T1, T2, T3> step, T1 arg1, T2 arg2, T3 arg3);
     }
 
     public interface IAllowAnd
@@ -2042,6 +2074,11 @@ namespace GenerallyPositive
         IAllowThen And<T1>(Action<T1> step, T1 arg1);
         IAllowThen And<T1, T2>(Action<T1, T2> step, T1 arg1, T2 arg2);
         IAllowThen And<T1, T2, T3>(Action<T1, T2, T3> step, T1 arg1, T2 arg2, T3 arg3);
+        [Fluent(Description = "Runs an additional 'But' step immediately")]
+        IAllowThen But(Action step);
+        IAllowThen But<T1>(Action<T1> step, T1 arg1);
+        IAllowThen But<T1, T2>(Action<T1, T2> step, T1 arg1, T2 arg2);
+        IAllowThen But<T1, T2, T3>(Action<T1, T2, T3> step, T1 arg1, T2 arg2, T3 arg3);
     }
 
     public interface IAllowThen : IAllowAnd
@@ -2103,8 +2140,12 @@ namespace GenerallyPositive
         IGPALYouTube WithPrivacy(Enums.YouTubePrivacy privacy);
         [Settings(Description = "The YouTube category for the video")]
         IGPALYouTube WithCategory(Enums.YouTubeCategory category);
+        [Settings(Description = "The video file the next Upload(out) or ReplaceVideo(out) sends")]
+        IGPALYouTube WithVideoFile(GPALFile file);
         [Action(Description = "Upload the video file with the title, description and settings given")]
-        Browser.YouTubeUploadResult Upload(GPALFile file);
+        IGPALYouTube Upload(GPALFile file);
+        [Action(Description = "Upload the file given with WithVideoFile and hand back the uploaded video")]
+        IGPALYouTube Upload(out Browser.YouTubeUploadResult video);
         // Schedule phase: collect upload results, set poll interval, then ScheduleAt fires a background thread
         [Settings(Description = "The uploaded video the next steps work on")]
         IGPALYouTube WithVideo(Browser.YouTubeUploadResult result);
@@ -2117,12 +2158,14 @@ namespace GenerallyPositive
         [Action(Description = "Starts a background thread that polls each video's processing status and schedules a premiere as each one completes")]
         IGPALYouTube ScheduleAt(Browser.PremiereTime premiereTime);
         [Wait(Description = "Blocks the calling thread until ScheduleAt finishes scheduling all videos")]
-        void WaitForCompletion();
+        IGPALYouTube WaitForCompletion();
         // Playlist phase
         [Settings(Description = "The playlist the next steps work on")]
         IGPALYouTube WithPlaylist(string playlistId);
         [Action(Description = "Create the playlist")]
-        Browser.YouTubePlaylistResult CreatePlaylist();
+        IGPALYouTube CreatePlaylist();
+        [Action(Description = "Create the playlist and hand it back")]
+        IGPALYouTube CreatePlaylist(out Browser.YouTubePlaylistResult playlist);
         [Action(Description = "Add the videos to the playlist")]
         IGPALYouTube AddToPlaylist(string playlistId);
         // Lookup / Search phase
@@ -2154,7 +2197,9 @@ namespace GenerallyPositive
         [Action(Description = "Delete the video from YouTube")]
         IGPALYouTube DeleteVideo();
         [Action(Description = "Upload a new file in place of the video, keeping its details, thumbnail and playlist places")]
-        Browser.YouTubeUploadResult ReplaceVideo(GPALFile newVideo);
+        IGPALYouTube ReplaceVideo(GPALFile newVideo);
+        [Action(Description = "Upload the file given with WithVideoFile in place of the video, keeping its details, thumbnail and playlist places, and hand back the new video")]
+        IGPALYouTube ReplaceVideo(out Browser.YouTubeUploadResult newVideo);
     }
     #endregion YouTube
 

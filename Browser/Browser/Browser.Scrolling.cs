@@ -130,12 +130,18 @@ namespace GenerallyPositive.Browser
         {
             InAction(false, false);
 
-            if (true == UseOttoMagic)
-                MagicHelper.ScrollWindowHorizontal(scrollAmountInPixels);
-            else if (true == UsePuppeteer)
-                PuppeteerClient.ScrollWindowByHorizontal(scrollAmountInPixels).Execute();
+            // a browser found gone has nothing to do this in, and that has been reported once
+            if (null != GoneAt)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped scrolling the window: the browser is gone", this, GPALObjectType.Browser);
             else
-                BrowserHelper.ExecuteJavaScript(this, $"window.scrollBy({{left: {scrollAmountInPixels}, top: 0, behavior: 'instant'}})");
+            {
+                if (true == UseOttoMagic)
+                    MagicHelper.ScrollWindowHorizontal(scrollAmountInPixels);
+                else if (true == UsePuppeteer)
+                    PuppeteerClient.ScrollWindowByHorizontal(scrollAmountInPixels).Execute();
+                else
+                    BrowserHelper.ExecuteJavaScript(this, $"window.scrollBy({{left: {scrollAmountInPixels}, top: 0, behavior: 'instant'}})");
+            }
 
             return this;
         }
@@ -152,12 +158,18 @@ namespace GenerallyPositive.Browser
         {
             InAction(false, false);
 
-            if (true == UseOttoMagic)
-                MagicHelper.ScrollWindowVertical(scrollAmountInPixels);
-            else if (true == UsePuppeteer)
-                PuppeteerClient.ScrollWindowByVertical(scrollAmountInPixels).Execute();
+            // a browser found gone has nothing to do this in, and that has been reported once
+            if (null != GoneAt)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped scrolling the window: the browser is gone", this, GPALObjectType.Browser);
             else
-                BrowserHelper.ExecuteJavaScript(this, $"window.scrollBy({{left: 0, top: {scrollAmountInPixels}, behavior: 'instant'}})");
+            {
+                if (true == UseOttoMagic)
+                    MagicHelper.ScrollWindowVertical(scrollAmountInPixels);
+                else if (true == UsePuppeteer)
+                    PuppeteerClient.ScrollWindowByVertical(scrollAmountInPixels).Execute();
+                else
+                    BrowserHelper.ExecuteJavaScript(this, $"window.scrollBy({{left: 0, top: {scrollAmountInPixels}, behavior: 'instant'}})");
+            }
 
             return this;
         }
@@ -261,10 +273,16 @@ namespace GenerallyPositive.Browser
         {
             InAction(false, false);
 
-            if (true == UseOttoMagic)
-                MagicHelper.ScrollWindowTo(false, pixels);
+            // a browser found gone has nothing to do this in, and that has been reported once
+            if (null != GoneAt)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped scrolling the window: the browser is gone", this, GPALObjectType.Browser);
             else
-                BrowserHelper.ExecuteJavaScript(this, $"window.scrollTo({{left: {pixels}, behavior: 'instant'}})");
+            {
+                if (true == UseOttoMagic)
+                    MagicHelper.ScrollWindowTo(false, pixels);
+                else
+                    BrowserHelper.ExecuteJavaScript(this, $"window.scrollTo({{left: {pixels}, behavior: 'instant'}})");
+            }
 
             return this;
         }
@@ -278,10 +296,16 @@ namespace GenerallyPositive.Browser
         {
             InAction(false, false);
 
-            if (true == UseOttoMagic)
-                MagicHelper.ScrollWindowTo(true, pixels);
+            // a browser found gone has nothing to do this in, and that has been reported once
+            if (null != GoneAt)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped scrolling the window: the browser is gone", this, GPALObjectType.Browser);
             else
-                BrowserHelper.ExecuteJavaScript(this, $"window.scrollTo({{top: {pixels}, behavior: 'instant'}})");
+            {
+                if (true == UseOttoMagic)
+                    MagicHelper.ScrollWindowTo(true, pixels);
+                else
+                    BrowserHelper.ExecuteJavaScript(this, $"window.scrollTo({{top: {pixels}, behavior: 'instant'}})");
+            }
 
             return this;
         }
@@ -526,8 +550,8 @@ namespace GenerallyPositive.Browser
         public bool IsEndOfPage()
         {
             // The same check the image search and scroll-into-view use, with a tolerance for Firefox, which scrolls
-            // to fractions of a pixel.
-            bool retVal = ElementHelper.IsEndOfPage(this, null);
+            // to fractions of a pixel. A browser found gone has no more page, so a loop scrolling to the end stops
+            bool retVal = null != GoneAt || ElementHelper.IsEndOfPage(this, null);
 
             return retVal;
         }

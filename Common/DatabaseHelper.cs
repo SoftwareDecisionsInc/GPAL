@@ -17,49 +17,43 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.Common;
 using Microsoft.Data.SqlClient;
 using System.Linq;
-using System.Text;
 using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive
 {
     internal class DatabaseHelper
     {
-        // Opens a connection string with System.Data.SqlClient's behavior on Microsoft.Data.SqlClient.
-        // - Asynchronous Processing (or Async) and Context Connection are taken out: this client always allows
-        //   asynchronous calls, a context connection exists only inside SQL Server itself, and it rejects both keywords.
-        // - Without Encrypt, the connection is encrypted only when the server requires it, and then without checking
-        //   the server's certificate unless TrustServerCertificate says to. This client otherwise encrypts every
-        //   connection and refuses a certificate the machine does not trust, such as a local SQL Server Express's.
-        // A connection string that sets Encrypt gets what it sets.
-        private static SqlConnection NewConnection(string connectionString)
+        /// <summary>
+        /// The provider that opened the connection while one is held, so a type changed while a transaction keeps it
+        /// open cannot pair one database's commands with another's connection. Otherwise the provider for the chain's
+        /// database type: SQL Server when none was set, or the one its package registered; null when that package
+        /// was not registered.
+        /// </summary>
+        /// <param name="databaseSettings">Settings holding the database type.</param>
+        /// <returns>The provider, or null.</returns>
+        private static DatabaseProvider ProviderFor(DatabaseSettings databaseSettings)
         {
-            System.Data.Common.DbConnectionStringBuilder given = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = connectionString };
-
-            foreach (string unsupported in new[] { "Asynchronous Processing", "Async", "Context Connection" })
-                given.Remove(unsupported);
-
-            SqlConnectionStringBuilder builder = new SqlConnectionStringBuilder(given.ConnectionString);
-
-            if (false == given.ContainsKey("Encrypt"))
-            {
-                builder.Encrypt = SqlConnectionEncryptOption.Optional;
-
-                if (false == given.ContainsKey("TrustServerCertificate") && false == given.ContainsKey("Trust Server Certificate"))
-                    builder.TrustServerCertificate = true;
-            }
-
-            return new SqlConnection(builder.ConnectionString);
+            return null != databaseSettings.Connection && null != databaseSettings.Provider
+                ? databaseSettings.Provider
+                : GPAL.DatabaseProviderFor(DatabaseType.NotSet == databaseSettings.DatabaseType ? DatabaseType.SQLServer : databaseSettings.DatabaseType);
         }
 
-        public static SqlConnection OpenConnection(DatabaseSettings databaseSettings)
+        public static DbConnection OpenConnection(DatabaseSettings databaseSettings)
         {
             // A connection that failed to open, or that the server dropped, stays closed. Drop it and open a new one,
             // so the next call works once the server is back. Not while a transaction is open; a new connection would
             // silently lose it.
             if (null != databaseSettings.Connection && ConnectionState.Open != databaseSettings.Connection.State && null == databaseSettings.SqlTransaction)
             {
+                // the session Open() held is gone with it, so say so rather than carry on as if nothing happened
+                if (null != databaseSettings.OpenedAt)
+                    GPAL.PublishSimpleEvent(GPALEventType.WARNING,
+                        $"The connection Open() held on [{databaseSettings.DatabaseName}] is closed, so a new one is opened. Temp tables and session settings from before are gone",
+                        databaseSettings.Database, GPALObjectType.Database);
+
                 databaseSettings.Connection.Dispose();
                 databaseSettings.Connection = null;
             }
@@ -68,32 +62,50 @@ namespace GenerallyPositive
             {
                 try
                 {
-                    if (null != databaseSettings.ConnectionString)
-                        databaseSettings.Connection = NewConnection(databaseSettings.ConnectionString);
-                    else if (Enums.DatabaseType.SQLServer == databaseSettings.DatabaseType)
-                    {
-                        StringBuilder sb = new StringBuilder();
-                        sb.Append($"Data Source={databaseSettings.ServerName};Initial Catalog={databaseSettings.DatabaseName};");
-                        if (null == databaseSettings.UserName)
-                            sb.Append("Integrated Security=true;");
-                        else
-                        {
-                            sb.Append($"User id={databaseSettings.UserName};password={databaseSettings.Password};");
-                        }
-                        databaseSettings.Connection = NewConnection(sb.ToString());
+                    DatabaseProvider provider = ProviderFor(databaseSettings);
 
-                    }
-
-                    // No connection string and no database type: nothing to open.
-                    if (null == databaseSettings.Connection)
+                    if (null == provider)
                         GPAL.PublishSimpleEvent(GPALEventType.ERROR,
-                            "Nothing said what to connect to. Set .WithConnectionString, or .WithDatabaseType(DatabaseType.SQLServer) with a server and database name",
+                            $"[{databaseSettings.DatabaseType}] needs the [GPAL.{databaseSettings.DatabaseType}] package, registered once at startup with [GPAL{databaseSettings.DatabaseType}.Register()]",
                             databaseSettings.Database, GPALObjectType.Database);
                     else
+                    {
+                        // from the parts when there is no connection string: SQLite needs the file's name, the others,
+                        // SQL Server when no type was set, a server name
+                        bool hasParts = DatabaseType.SQLite == databaseSettings.DatabaseType ? null != databaseSettings.DatabaseName : null != databaseSettings.ServerName;
+                        string connectionString = null != databaseSettings.ConnectionString ? databaseSettings.ConnectionString
+                            : true == hasParts ? provider.ConnectionStringFor(databaseSettings.ServerName,
+                                databaseSettings.DatabaseName, databaseSettings.UserName, databaseSettings.Password)
+                            : null;
+
+                        // a session Open() holds must stay one server session, or say when it is lost
+                        if (null != connectionString)
+                            databaseSettings.Connection = null != databaseSettings.OpenedAt
+                                ? provider.NewSessionConnection(connectionString)
+                                : provider.NewConnection(connectionString);
+                    }
+
+                    // the commands on this connection are built by the provider that opened it
+                    databaseSettings.Provider = provider;
+
+                    // No connection string and no parts to build one from: nothing to open.
+                    if (null != provider && null == databaseSettings.Connection)
+                        GPAL.PublishSimpleEvent(GPALEventType.ERROR,
+                            "Nothing said what to connect to. Set .WithConnectionString, a server name for SQL Server, MySQL or PostgreSQL, or a database name for SQLite",
+                            databaseSettings.Database, GPALObjectType.Database);
+                    else if (null != databaseSettings.Connection)
                         databaseSettings.Connection.Open();
                 }
                 catch (Exception ex)
                 {
+                    // Never opened, so there is no session to lose. Let it go before the error callback runs, so a call
+                    // the callback makes, and the next call, start clean.
+                    if (null != databaseSettings.Connection && ConnectionState.Open != databaseSettings.Connection.State)
+                    {
+                        databaseSettings.Connection.Dispose();
+                        databaseSettings.Connection = null;
+                    }
+
                     RecordFailure(databaseSettings, ex, $"Unable to open a connection to [{databaseSettings.DatabaseName}] on [{databaseSettings.ServerName}]", null, null, -1);
                 }
             }
@@ -101,8 +113,9 @@ namespace GenerallyPositive
         }
         public static void Close(DatabaseSettings databaseSettings)
         {
-            // Do not close a connection with an open transaction; that rolls it back.
-            if (null == databaseSettings.SqlTransaction)
+            // Do not close a connection with an open transaction; that rolls it back. Open() keeps it until Close(). A
+            // failure has already closed it.
+            if (null == databaseSettings.SqlTransaction && null == databaseSettings.OpenedAt && null != databaseSettings.Connection)
             {
                 databaseSettings.Connection.Close();
                 databaseSettings.Connection = null;
@@ -110,17 +123,15 @@ namespace GenerallyPositive
         }
 
         /// <summary>
-        /// Rolls back any open transaction, then closes and disposes the connection. Settings are kept, so the next
-        /// call opens a new connection.
+        /// Rolls back any open transaction, ends Open(), then closes and disposes the connection. Settings are kept, so
+        /// the next call opens a new connection.
         /// </summary>
         /// <param name="databaseSettings">The database to release.</param>
         public static void CloseEverything(DatabaseSettings databaseSettings)
         {
-            if (null != databaseSettings.SqlTransaction)
-            {
-                databaseSettings.SqlTransaction.Rollback();
-                databaseSettings.SqlTransaction = null;
-            }
+            databaseSettings.OpenedAt = null;
+
+            RollBack(databaseSettings, false);
 
             if (null != databaseSettings.Connection)
             {
@@ -131,13 +142,39 @@ namespace GenerallyPositive
                 databaseSettings.Connection = null;
             }
         }
+
+        /// <summary>
+        /// Rolls back the open transaction, if there is one. A transaction already ended, by a dropped connection or by
+        /// the server after a deadlock, has nothing to roll back and is skipped; the failure that ended it has already
+        /// been published. A rollback that still fails is published, unless it runs because of a failure already
+        /// published, which is its cause. The transaction is let go either way, so Close and Dispose always finish.
+        /// </summary>
+        /// <param name="databaseSettings">The database holding the transaction.</param>
+        /// <param name="afterFailure">True when a failure already published is why the transaction is rolled back.</param>
+        public static void RollBack(DatabaseSettings databaseSettings, bool afterFailure)
+        {
+            try
+            {
+                // an ended transaction has no connection, or one that is no longer open
+                if (null != databaseSettings.SqlTransaction?.Connection && ConnectionState.Open == databaseSettings.SqlTransaction.Connection.State)
+                    databaseSettings.SqlTransaction.Rollback();
+            }
+            catch (Exception ex)
+            {
+                if (false == afterFailure)
+                    GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Unable to roll back the transaction on [{databaseSettings.DatabaseName}]",
+                        databaseSettings.Database, GPALObjectType.Database, ex);
+            }
+
+            databaseSettings.SqlTransaction = null;
+        }
         /// <summary>
         /// Sets the command timeout (only when asked; otherwise the provider default) and the transaction, which a
         /// connection with a pending transaction requires.
         /// </summary>
         /// <param name="databaseSettings">Settings holding the timeout and the transaction.</param>
         /// <param name="command">The command about to run.</param>
-        private static void PrepareCommand(DatabaseSettings databaseSettings, SqlCommand command)
+        private static void PrepareCommand(DatabaseSettings databaseSettings, DbCommand command)
         {
             if (null != command)
             {
@@ -155,19 +192,90 @@ namespace GenerallyPositive
         /// <param name="command">The command to add the parameter to.</param>
         /// <param name="databaseColumn">The parameter definition.</param>
         /// <param name="parameterValue">The value as text; converted to the parameter's type here.</param>
-        private static void AddParameter(SqlCommand command, DatabaseSettings.DatabaseColumn databaseColumn, string parameterValue)
+        /// <param name="provider">The provider the command runs on.</param>
+        private static void AddParameter(DbCommand command, DatabaseSettings.DatabaseColumn databaseColumn, string parameterValue, DatabaseProvider provider)
         {
-            SqlParameter sqlParameter = command.Parameters.Add($"@{databaseColumn.ColumnName}", databaseColumn.ColumnType, databaseColumn.ColumnLength);
+            // an output given no value only comes back, so it is sent as a null without the empty value warning
+            object value = null != databaseColumn.Output && string.IsNullOrEmpty(parameterValue)
+                ? DBNull.Value
+                : ReturnParameterOfType(parameterValue, databaseColumn.ColumnType);
 
-            // Send the declared precision and scale. At zero the provider takes them from each value, so rows could be
-            // sent differently.
-            if (0 < databaseColumn.ColumnPrecision)
-                sqlParameter.Precision = (byte)databaseColumn.ColumnPrecision;
+            provider.AddParameter(command, $"@{databaseColumn.ColumnName}", databaseColumn.ColumnType, databaseColumn.ColumnLength,
+                databaseColumn.ColumnPrecision, databaseColumn.ColumnScale, value);
 
-            if (0 < databaseColumn.ColumnScale)
-                sqlParameter.Scale = (byte)databaseColumn.ColumnScale;
+            if (null != databaseColumn.Output)
+                provider.MarkOutput(command.Parameters[command.Parameters.Count - 1], DBNull.Value != value);
+        }
 
-            sqlParameter.Value = ReturnParameterOfType(parameterValue, databaseColumn.ColumnType);
+        /// <summary>
+        /// Empties what every output and the return value hold, before a run fills them again.
+        /// </summary>
+        /// <param name="databaseSettings">Settings holding the outputs.</param>
+        private static void ClearOutputs(DatabaseSettings databaseSettings)
+        {
+            foreach (DatabaseSettings.DatabaseColumn databaseColumn in databaseSettings.ColumnList.Where(column => null != column.Output))
+                databaseColumn.Output.Values.Clear();
+
+            databaseSettings.ReturnValue?.Values.Clear();
+        }
+
+        /// <summary>
+        /// Publishes when a return value was asked for where none comes back: a database whose procedures have none, or
+        /// a command that is not a stored procedure.
+        /// </summary>
+        /// <param name="databaseSettings">Settings holding the return value.</param>
+        /// <param name="commandType">The type of the command about to run.</param>
+        /// <param name="provider">The provider the command runs on.</param>
+        private static void CheckReturnValue(DatabaseSettings databaseSettings, CommandType commandType, DatabaseProvider provider)
+        {
+            if (null != databaseSettings.ReturnValue && false == provider.HasReturnValues)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING,
+                    $"[{databaseSettings.DatabaseType}] procedures have no return value, so [{databaseSettings.ReturnValue.Name}] stays empty",
+                    databaseSettings.Database, GPALObjectType.Database);
+            else if (null != databaseSettings.ReturnValue && CommandType.StoredProcedure != commandType)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING,
+                    $"Only a stored procedure hands back a return value, so [{databaseSettings.ReturnValue.Name}] stays empty",
+                    databaseSettings.Database, GPALObjectType.Database);
+        }
+
+        /// <summary>
+        /// Adds the parameter the return value comes back in, when one was asked for and the command is a stored
+        /// procedure on a database whose procedures have one.
+        /// </summary>
+        /// <param name="databaseSettings">Settings holding the return value.</param>
+        /// <param name="command">The command about to run.</param>
+        /// <param name="provider">The provider the command runs on.</param>
+        private static void AddReturnValue(DatabaseSettings databaseSettings, DbCommand command, DatabaseProvider provider)
+        {
+            if (null != databaseSettings.ReturnValue && true == provider.HasReturnValues && CommandType.StoredProcedure == command.CommandType)
+            {
+                DbParameter parameter = command.CreateParameter();
+
+                parameter.ParameterName = "@RETURN_VALUE";
+                parameter.DbType = DbType.Int32;
+                parameter.Direction = ParameterDirection.ReturnValue;
+                command.Parameters.Add(parameter);
+            }
+        }
+
+        /// <summary>
+        /// Adds what each output and the return value came back with, as text, once the command has run and its rows
+        /// have been read.
+        /// </summary>
+        /// <param name="databaseSettings">Settings holding the outputs.</param>
+        /// <param name="command">The command that ran.</param>
+        private static void CollectOutputs(DatabaseSettings databaseSettings, DbCommand command)
+        {
+            foreach (DbParameter parameter in command.Parameters)
+            {
+                DatabaseOutput output = ParameterDirection.ReturnValue == parameter.Direction
+                    ? databaseSettings.ReturnValue
+                    : ParameterDirection.Input == parameter.Direction
+                        ? null
+                        : databaseSettings.ColumnList.FirstOrDefault(column => $"@{column.ColumnName}" == parameter.ParameterName)?.Output;
+
+                output?.Values.Add(DBNull.Value == parameter.Value ? null : parameter.Value?.ToString());
+            }
         }
 
         /// <summary>
@@ -176,37 +284,53 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="databaseSettings">Settings holding the parameters.</param>
         /// <param name="command">The command about to run; null when there is nothing to read.</param>
-        private static void AddReadParameters(DatabaseSettings databaseSettings, SqlCommand command)
+        private static void AddReadParameters(DatabaseSettings databaseSettings, DbCommand command)
         {
+            DatabaseProvider provider = ProviderFor(databaseSettings);
             List<string> values = databaseSettings.ParametersList;
 
             if (null != databaseSettings.ParametersGrid)
                 values = 0 < databaseSettings.ParametersGrid.Rows ? new List<string>(databaseSettings.ParametersGrid[0]) : null;
 
-            if (null != command && 0 < (values?.Count ?? 0))
+            // an output comes back even when no value goes in, so it is added without one
+            bool hasOutputs = true == databaseSettings.ColumnList.Any(column => null != column.Output);
+
+            if (null != command && (0 < (values?.Count ?? 0) || true == hasOutputs))
+                AddRowParameters(databaseSettings, command, values, provider);
+        }
+
+        /// <summary>
+        /// Adds one row of values as the command's parameters: by the typed definitions when there are any, otherwise
+        /// by the names WithParameterName gave, in order, as stored procedures are usually called; the server converts
+        /// the text values.
+        /// </summary>
+        /// <param name="databaseSettings">Settings holding the parameter definitions and names.</param>
+        /// <param name="command">The command about to run.</param>
+        /// <param name="values">The row's values; null when there are none.</param>
+        /// <param name="provider">The provider the command runs on.</param>
+        private static void AddRowParameters(DatabaseSettings databaseSettings, DbCommand command, List<string> values, DatabaseProvider provider)
+        {
+            int valueCount = values?.Count ?? 0;
+
+            if (0 < databaseSettings.ColumnList.Count)
             {
-                if (0 < databaseSettings.ColumnList.Count)
+                foreach (DatabaseSettings.DatabaseColumn databaseColumn in databaseSettings.ColumnList)
                 {
-                    foreach (DatabaseSettings.DatabaseColumn databaseColumn in databaseSettings.ColumnList)
-                    {
-                        int columnIndex = databaseSettings.ColumnList.IndexOf(databaseColumn);
+                    int columnIndex = databaseSettings.ColumnList.IndexOf(databaseColumn);
 
-                        AddParameter(command, databaseColumn, values.Count > columnIndex ? values[columnIndex] : null);
-                    }
+                    AddParameter(command, databaseColumn, valueCount > columnIndex ? values[columnIndex] : null, provider);
                 }
-                else
+            }
+            else
+            {
+                int valueIndex = 0;
+
+                foreach (string parameterName in databaseSettings.ParameterNamesList)
                 {
-                    // Parameters by name only, as stored procedures are usually called; the server converts the text
-                    // values.
-                    int valueIndex = 0;
+                    provider.AddParameter(command, parameterName,
+                        valueCount > valueIndex && null != values[valueIndex] ? (object)values[valueIndex] : DBNull.Value);
 
-                    foreach (string parameterName in databaseSettings.ParameterNamesList)
-                    {
-                        command.Parameters.Add(new SqlParameter(parameterName,
-                            values.Count > valueIndex && null != values[valueIndex] ? (object)values[valueIndex] : DBNull.Value));
-
-                        valueIndex++;
-                    }
+                    valueIndex++;
                 }
             }
         }
@@ -218,56 +342,63 @@ namespace GenerallyPositive
         /// <param name="databaseSettings">Settings saying what to read.</param>
         /// <param name="sqlConnection">The open connection to run it on.</param>
         /// <returns>The command, or null when nothing says what to read.</returns>
-        private static SqlCommand BuildReadCommand(DatabaseSettings databaseSettings, SqlConnection sqlConnection)
+        private static DbCommand BuildReadCommand(DatabaseSettings databaseSettings, DbConnection sqlConnection)
         {
-            SqlCommand cmd = null;
+            DbCommand cmd = null;
 
             // The verb's sql (.WithReadAs and the like) wins. It is used for this command only, so a stored procedure
             // the caller set is kept for later calls.
             if (false == string.IsNullOrWhiteSpace(databaseSettings.VerbSQL))
-            {
-                cmd = new SqlCommand(databaseSettings.VerbSQL, sqlConnection)
-                {
-                    CommandType = CommandType.Text
-                };
-            }
+                cmd = NewCommand(sqlConnection, databaseSettings.VerbSQL, CommandType.Text);
             // A stored procedure and a sql command share a field, so check SqlCommandType.
             else if (CommandType.StoredProcedure == databaseSettings.SqlCommandType && null != databaseSettings.StoredProcedure)
-            {
-                cmd = new SqlCommand(databaseSettings.StoredProcedure, sqlConnection)
-                {
-                    CommandType = CommandType.StoredProcedure
-                };
-            }
+                cmd = NewCommand(sqlConnection, databaseSettings.StoredProcedure, CommandType.StoredProcedure);
             else if (null != databaseSettings.SqlCommand)
-            {
-                cmd = new SqlCommand(databaseSettings.SqlCommand, sqlConnection)
-                {
-                    CommandType = databaseSettings.SqlCommandType
-                };
-            }
+                cmd = NewCommand(sqlConnection, databaseSettings.SqlCommand, databaseSettings.SqlCommandType);
             else if (null != databaseSettings.ReadSQL)
-            {
-                cmd = new SqlCommand(databaseSettings.ReadSQL, sqlConnection)
-                {
-                    CommandType = databaseSettings.SqlCommandType
-                };
-            }
+                cmd = NewCommand(sqlConnection, databaseSettings.ReadSQL, databaseSettings.SqlCommandType);
             else if (null != databaseSettings.TableName)
-            {
-                string sqlCommand = "Select " + ((-1 != databaseSettings.RowCount) ? $"TOP({databaseSettings.RowCount}) " : "") + $"* from {databaseSettings.TableName}";
-
-                cmd = new SqlCommand(sqlCommand, sqlConnection)
-                {
-                    CommandType = CommandType.Text
-                };
-            }
+                cmd = NewCommand(sqlConnection, ProviderFor(databaseSettings).SelectFrom(databaseSettings.TableName, databaseSettings.RowCount), CommandType.Text);
 
             AddReadParameters(databaseSettings, cmd);
+
+            if (null != cmd)
+            {
+                CheckReturnValue(databaseSettings, cmd.CommandType, ProviderFor(databaseSettings));
+                AddReturnValue(databaseSettings, cmd, ProviderFor(databaseSettings));
+            }
 
             PrepareCommand(databaseSettings, cmd);
 
             return cmd;
+        }
+
+        /// <summary>
+        /// A new command on the connection.
+        /// </summary>
+        /// <param name="connection">The open connection.</param>
+        /// <param name="text">The sql, or the stored procedure's name.</param>
+        /// <param name="commandType">Text or StoredProcedure.</param>
+        /// <returns>The command.</returns>
+        private static DbCommand NewCommand(DbConnection connection, string text, CommandType commandType)
+        {
+            DbCommand retVal = connection.CreateCommand();
+
+            retVal.CommandText = text;
+            retVal.CommandType = commandType;
+
+            return retVal;
+        }
+
+        /// <summary>
+        /// Publishes that the database has no stored procedures, so the one asked for was not run.
+        /// </summary>
+        /// <param name="databaseSettings">Settings naming the stored procedure.</param>
+        private static void NoStoredProcedures(DatabaseSettings databaseSettings)
+        {
+            GPAL.PublishSimpleEvent(GPALEventType.ERROR,
+                $"[{databaseSettings.DatabaseType}] has no stored procedures, so [{databaseSettings.StoredProcedure}] was not run. Use .WithSQLCommand",
+                databaseSettings.Database, GPALObjectType.Database);
         }
 
         /// <summary>
@@ -277,14 +408,17 @@ namespace GenerallyPositive
         /// <param name="databaseSettings">Settings saying what to read, holding the connection.</param>
         /// <param name="sqlConnection">The connection the read would run on.</param>
         /// <returns>The command to run; null when there is nothing to run.</returns>
-        private static SqlCommand ReadCommandOrNothing(DatabaseSettings databaseSettings, SqlConnection sqlConnection)
+        private static DbCommand ReadCommandOrNothing(DatabaseSettings databaseSettings, DbConnection sqlConnection)
         {
-            SqlCommand retVal = null;
+            DbCommand retVal = null;
 
             if (null == sqlConnection || ConnectionState.Open != sqlConnection.State)
                 GPAL.PublishSimpleEvent(GPALEventType.WARNING,
                     $"No open connection to [{databaseSettings.DatabaseName}] on [{databaseSettings.ServerName}], so nothing was read",
                     databaseSettings.Database, GPALObjectType.Database);
+            else if (true == string.IsNullOrWhiteSpace(databaseSettings.VerbSQL) && CommandType.StoredProcedure == databaseSettings.SqlCommandType
+                && null != databaseSettings.StoredProcedure && false == ProviderFor(databaseSettings).HasStoredProcedures)
+                NoStoredProcedures(databaseSettings);
             else
             {
                 retVal = BuildReadCommand(databaseSettings, sqlConnection);
@@ -307,11 +441,12 @@ namespace GenerallyPositive
         {
             string retVal = null;
 
-            // Clear LastError before opening, so it only describes this call.
+            // Clear LastError and the outputs before opening, so they only describe this call.
             databaseSettings.LastError = null;
+            ClearOutputs(databaseSettings);
 
-            SqlConnection sqlConnection = OpenConnection(databaseSettings);
-            SqlCommand cmd = ReadCommandOrNothing(databaseSettings, sqlConnection);
+            DbConnection sqlConnection = OpenConnection(databaseSettings);
+            DbCommand cmd = ReadCommandOrNothing(databaseSettings, sqlConnection);
 
             if (null != cmd)
             {
@@ -321,13 +456,16 @@ namespace GenerallyPositive
 
                     retVal = DBNull.Value == answer ? null : answer?.ToString();
 
-                    Close(databaseSettings);
+                    CollectOutputs(databaseSettings, cmd);
                 }
                 catch (Exception ex)
                 {
                     RecordFailure(databaseSettings, ex, $"Failed reading with [{cmd.CommandText}]", cmd.CommandText, databaseSettings.ParametersGrid, -1);
                 }
             }
+
+            // also when nothing was run
+            Close(databaseSettings);
 
             value = retVal;
         }
@@ -342,25 +480,29 @@ namespace GenerallyPositive
         {
             DataSet returnDataSet = new DataSet();
 
-            // Clear LastError before opening, so it only describes this call.
+            // Clear LastError and the outputs before opening, so they only describe this call.
             databaseSettings.LastError = null;
+            ClearOutputs(databaseSettings);
 
-            SqlConnection sqlConnection = OpenConnection(databaseSettings);
-            SqlCommand cmd = ReadCommandOrNothing(databaseSettings, sqlConnection);
+            DbConnection sqlConnection = OpenConnection(databaseSettings);
+            DbCommand cmd = ReadCommandOrNothing(databaseSettings, sqlConnection);
 
             if (null != cmd)
             {
                 try
                 {
-                    using var adapter = new SqlDataAdapter(cmd);
-                    adapter.Fill(returnDataSet);
-                    Close(databaseSettings);
+                    ProviderFor(databaseSettings).Fill(cmd, returnDataSet);
+
+                    CollectOutputs(databaseSettings, cmd);
                 }
                 catch (Exception ex)
                 {
                     RecordFailure(databaseSettings, ex, $"Failed reading with [{cmd.CommandText}]", cmd.CommandText, databaseSettings.ParametersGrid, -1);
                 }
             }
+
+            // also when nothing was run
+            Close(databaseSettings);
 
             dataSet = returnDataSet;
             return dataSet.Tables.Count;
@@ -376,17 +518,14 @@ namespace GenerallyPositive
 
             var rowCountsPerTable = new List<int>();
             int rowsAdded = 0;
+
+            // the first result set's column names, kept apart from the parameters so the next call sends only what was set
+            databaseSettings.ResultColumns = 0 < dataSet.Tables.Count
+                ? dataSet.Tables[0].Columns.Cast<DataColumn>().Select(column => column.ColumnName).ToList()
+                : new List<string>();
+
             foreach (DataTable table in dataSet.Tables)
             {
-                if (databaseSettings.ColumnList.Count == 0)
-                {
-                    foreach (DataColumn column in table.Columns)
-                    {
-                        SqlDbType sqlDbType = GetSqlDbTypeFromClrType(column.DataType);
-                        databaseSettings.ColumnList.Add(new DatabaseSettings.DatabaseColumn(column.ColumnName, sqlDbType));
-                    }
-                }
-
                 int rowsAddedForTable = 0;
                 foreach (DataRow row in table.Rows)
                 {
@@ -455,9 +594,68 @@ namespace GenerallyPositive
         }
 
         /// <summary>
+        /// Builds an UPDATE or DELETE from the table name, the parameter definitions and the key columns. An update sets
+        /// every parameter that is not a key column; both match rows on every key column.
+        /// </summary>
+        /// <param name="databaseSettings">Settings with the table name, parameters and key columns.</param>
+        /// <returns>The statement, or null when the table name, the parameters or the key columns are missing.</returns>
+        internal static string BuildKeyedStatement(DatabaseSettings databaseSettings)
+        {
+            string retVal = null;
+            bool isUpdate = DatabaseSettings.CrudVerb.Update == databaseSettings.Verb;
+            string verb = true == isUpdate ? "UPDATE" : "DELETE";
+            bool hasTable = false == string.IsNullOrWhiteSpace(databaseSettings.TableName);
+            bool hasColumns = 0 < databaseSettings.ColumnList.Count;
+            bool hasKeys = 0 < databaseSettings.KeyColumns.Count;
+
+            // each key column as the parameter it names, null when no parameter has that name
+            List<DatabaseSettings.DatabaseColumn> keys = databaseSettings.KeyColumns
+                .Select(key => databaseSettings.ColumnList.FirstOrDefault(column => string.Equals(column.ColumnName, key, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+            List<string> notParameters = databaseSettings.KeyColumns.Where((key, index) => null == keys[index]).ToList();
+
+            // If only some of table name, parameters and key columns are set, publish what is needed. If none is set,
+            // the write reports it.
+            if (false == hasTable || false == hasColumns || false == hasKeys)
+            {
+                if (true == hasTable || true == hasColumns || true == hasKeys)
+                    GPAL.PublishSimpleEvent(GPALEventType.ERROR,
+                        $"[{verb}] needs a table name, its parameters and the key column it matches rows on. Set .WithTableName, the parameter calls and .WithKeyColumn",
+                        databaseSettings.Database, GPALObjectType.Database);
+            }
+            else if (0 < notParameters.Count)
+                GPAL.PublishSimpleEvent(GPALEventType.ERROR,
+                    $"Key column [{string.Join(", ", notParameters)}] is not one of the parameters, so no [{verb}] was built. Define it with one of the parameter calls",
+                    databaseSettings.Database, GPALObjectType.Database);
+            else
+            {
+                string where = string.Join(" AND ", keys.Select(key => $"{key.ColumnName} = @{key.ColumnName}"));
+
+                if (false == isUpdate)
+                    retVal = $"DELETE FROM {databaseSettings.TableName} WHERE {where}";
+                else
+                {
+                    List<string> sets = databaseSettings.ColumnList
+                        .Where(column => false == keys.Contains(column))
+                        .Select(column => $"{column.ColumnName} = @{column.ColumnName}")
+                        .ToList();
+
+                    if (0 == sets.Count)
+                        GPAL.PublishSimpleEvent(GPALEventType.ERROR,
+                            "Every parameter is a key column, so the update has nothing to set and was not built. Define the columns to set with the parameter calls",
+                            databaseSettings.Database, GPALObjectType.Database);
+                    else
+                        retVal = $"UPDATE {databaseSettings.TableName} SET {string.Join(", ", sets)} WHERE {where}";
+                }
+            }
+
+            return retVal;
+        }
+
+        /// <summary>
         /// Returns the statement a write runs, from the first of: the verb's sql, SqlCommand/StoredProcedure, or the
-        /// table name. The table name is only used for .Create; an update or delete from it would have no key and no
-        /// WHERE clause.
+        /// table name. From the table name, .Create builds an insert, and .Update and .Delete build a statement that
+        /// matches rows on the key columns WithKeyColumn named.
         /// </summary>
         /// <param name="databaseSettings">Settings saying what to write.</param>
         /// <returns>The statement to run; null when nothing says what to run.</returns>
@@ -469,6 +667,9 @@ namespace GenerallyPositive
 
             if (string.IsNullOrWhiteSpace(retVal) && DatabaseSettings.CrudVerb.Create == databaseSettings.Verb)
                 retVal = BuildInsertStatement(databaseSettings);
+            else if (string.IsNullOrWhiteSpace(retVal)
+                && (DatabaseSettings.CrudVerb.Update == databaseSettings.Verb || DatabaseSettings.CrudVerb.Delete == databaseSettings.Verb))
+                retVal = BuildKeyedStatement(databaseSettings);
 
             return retVal;
         }
@@ -488,8 +689,9 @@ namespace GenerallyPositive
         /// individual statement in the batch (via SqlCommand.StatementCompleted), not just the aggregate total.</summary>
         internal static int ExecuteSQL(DatabaseSettings databaseSettings, string sqlToRun, IGPALGrid<string> parameterTokens, out List<int> rowCountsPerStatement)
         {
-            // Clear LastError before opening, so it only describes this call.
+            // Clear LastError and the outputs before opening, so they only describe this call.
             databaseSettings.LastError = null;
+            ClearOutputs(databaseSettings);
 
             // Use SqlCommandType only when running SqlCommand itself. A statement from the verb's sql or the table name
             // is Text, so a leftover stored procedure type does not apply.
@@ -498,44 +700,53 @@ namespace GenerallyPositive
                 : CommandType.Text;
 
             // OpenConnection hands back the open connection, or opens one if it is missing or was left closed
-            using var sqlCommand = new SqlCommand(sqlToRun, OpenConnection(databaseSettings))
-            {
-                CommandType = commandType
-            };
-
-            PrepareCommand(databaseSettings, sqlCommand);
+            DbConnection connection = OpenConnection(databaseSettings);
+            DatabaseProvider provider = ProviderFor(databaseSettings);
 
             int rowCount = 0;
             int rowBeingWritten = -1;
             bool ranPerRow = false;
             var statementCounts = new List<int>();
-
-            sqlCommand.StatementCompleted += (s, e) => statementCounts.Add(e.RecordCount);
+            var structuredColumn = databaseSettings.ColumnList.FirstOrDefault(c => c.ColumnType == SqlDbType.Structured);
 
             // No open connection or no sql: publish the reason instead of the provider's error.
-            if (null == sqlCommand.Connection || ConnectionState.Open != sqlCommand.Connection.State)
+            if (null == connection || ConnectionState.Open != connection.State)
                 GPAL.PublishSimpleEvent(GPALEventType.WARNING,
                     $"No open connection to [{databaseSettings.DatabaseName}] on [{databaseSettings.ServerName}], so nothing was run",
                     databaseSettings.Database, GPALObjectType.Database);
             else if (string.IsNullOrWhiteSpace(sqlToRun))
                 GPAL.PublishSimpleEvent(GPALEventType.ERROR,
-                    "Nothing said what to run. Set one of .WithSQLCommand, .WithCreateAs, .WithUpdateAs, .WithDeleteAs or .WithStoredProcedure, or give .Create a .WithTableName and its parameters to write",
+                    "Nothing said what to run. Set one of .WithSQLCommand, .WithCreateAs, .WithUpdateAs, .WithDeleteAs or .WithStoredProcedure, or give .Create a .WithTableName and its parameters to write, and .Update and .Delete those and a .WithKeyColumn",
                     databaseSettings.Database, GPALObjectType.Database);
             else if (null != parameterTokens && 0 == parameterTokens.Rows)
                 GPAL.PublishSimpleEvent(GPALEventType.WARNING,
                     "The parameter grid has no rows, so nothing was run",
                     databaseSettings.Database, GPALObjectType.Database);
+            else if (CommandType.StoredProcedure == commandType && false == provider.HasStoredProcedures)
+                NoStoredProcedures(databaseSettings);
+            else if (null != parameterTokens && null != structuredColumn && false == provider.HasTableParameters)
+                GPAL.PublishSimpleEvent(GPALEventType.ERROR,
+                    $"[{databaseSettings.DatabaseType}] takes no table parameters, so [@{structuredColumn.ColumnName}] was not sent and nothing was run. Leave out .WithTableParameter to run once per row",
+                    databaseSettings.Database, GPALObjectType.Database);
             else
             {
+                using DbCommand sqlCommand = NewCommand(connection, sqlToRun, commandType);
+
+                PrepareCommand(databaseSettings, sqlCommand);
+
+                // a provider that cannot count each statement gets each run's total instead
+                bool countsItself = provider.CountStatements(sqlCommand, statementCounts);
+
+                CheckReturnValue(databaseSettings, commandType, provider);
+
                 try
                 {
                     if (parameterTokens != null && parameterTokens.Rows > 0)
                     {
-                        var structuredColumn = databaseSettings.ColumnList.FirstOrDefault(c => c.ColumnType == SqlDbType.Structured);
                         if (structuredColumn != null)
                         {
                             if (string.IsNullOrEmpty(structuredColumn.TvTableTypeName))
-                                throw new InvalidOperationException($"UDTT Type Name required for Table Value column @[{structuredColumn.ColumnName}]. Use .WithUDDTName()");
+                                throw new InvalidOperationException($"UDTT Type Name required for Table Value column @[{structuredColumn.ColumnName}]. Use .WithUDTTName()");
 
                             var dataTable = new DataTable();
                             int columnCount = parameterTokens.Columns;
@@ -557,9 +768,14 @@ namespace GenerallyPositive
                                 dataTable.Rows.Add(row.ToArray());
                             }
 
-                            var param = sqlCommand.Parameters.AddWithValue($"@{structuredColumn.ColumnName}", dataTable);
+                            // only SQL Server takes a table parameter, so the command is SQL Server's
+                            var param = ((SqlCommand)sqlCommand).Parameters.AddWithValue($"@{structuredColumn.ColumnName}", dataTable);
                             param.SqlDbType = SqlDbType.Structured;
                             param.TypeName = structuredColumn.TvTableTypeName;
+
+                            // the outputs go with the table, each with no value
+                            foreach (DatabaseSettings.DatabaseColumn outputColumn in databaseSettings.ColumnList.Where(column => null != column.Output))
+                                AddParameter(sqlCommand, outputColumn, null, provider);
                         }
                         else
                         {
@@ -569,15 +785,18 @@ namespace GenerallyPositive
                                 rowBeingWritten++;
                                 sqlCommand.Parameters.Clear();
 
-                                foreach (var databaseColumn in databaseSettings.ColumnList)
-                                {
-                                    int columnIndex = databaseSettings.ColumnList.IndexOf(databaseColumn);
-                                    string paramValue = parameters.Count > columnIndex ? parameters[columnIndex] : null;
+                                AddRowParameters(databaseSettings, sqlCommand, parameters, provider);
 
-                                    AddParameter(sqlCommand, databaseColumn, paramValue);
-                                }
+                                AddReturnValue(databaseSettings, sqlCommand, provider);
 
-                                rowCount += sqlCommand.ExecuteNonQuery();
+                                int rowsThisRun = sqlCommand.ExecuteNonQuery();
+
+                                CollectOutputs(databaseSettings, sqlCommand);
+
+                                rowCount += rowsThisRun;
+
+                                if (false == countsItself)
+                                    statementCounts.Add(rowsThisRun);
                             }
 
                             ranPerRow = true;
@@ -587,7 +806,16 @@ namespace GenerallyPositive
                     // Run once for the table-valued path (whole grid in one command) and for a command with no
                     // parameters.
                     if (false == ranPerRow)
+                    {
+                        AddReturnValue(databaseSettings, sqlCommand, provider);
+
                         rowCount = sqlCommand.ExecuteNonQuery();
+
+                        CollectOutputs(databaseSettings, sqlCommand);
+
+                        if (false == countsItself)
+                            statementCounts.Add(rowCount);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -595,6 +823,9 @@ namespace GenerallyPositive
                     RecordFailure(databaseSettings, ex, $"Failed running [{sqlToRun}]", sqlToRun, parameterTokens, rowBeingWritten);
                 }
             }
+
+            // also when nothing was run; left open while a transaction is
+            Close(databaseSettings);
 
             rowCountsPerStatement = statementCounts;
             return rowCount;
@@ -608,11 +839,11 @@ namespace GenerallyPositive
         /// <param name="sql">The sql that was running; null when there was none yet</param>
         /// <param name="parameterTokens">The rows it was running against; null when there were none</param>
         /// <param name="row">The row being written; -1 when the failure was not on a row</param>
-        private static void RecordFailure(DatabaseSettings databaseSettings, Exception ex, string message, string sql, IGPALGrid<string> parameterTokens, int row)
+        internal static void RecordFailure(DatabaseSettings databaseSettings, Exception ex, string message, string sql, IGPALGrid<string> parameterTokens, int row)
         {
             databaseSettings.LastError = new GPALDatabase.DatabaseError
             {
-                Number = ex is SqlException sqlException ? sqlException.Number : 0,
+                Number = ProviderFor(databaseSettings)?.ErrorNumber(ex) ?? 0,
                 Message = ex.Message,
                 Sql = sql,
                 Parameters = parameterTokens,
@@ -622,9 +853,9 @@ namespace GenerallyPositive
                 Exception = ex
             };
 
-            // A SqlException is published as ERROR, anything else as EXCEPTION. Passing the exception fires the
-            // exception handler, and the publish takes the screenshot.
-            GPAL.PublishSimpleEvent(ex is SqlException ? GPALEventType.ERROR : GPALEventType.EXCEPTION,
+            // An error from the database is published as ERROR, anything else as EXCEPTION. Passing the exception
+            // fires the exception handler, and the publish takes the screenshot.
+            GPAL.PublishSimpleEvent(ex is DbException ? GPALEventType.ERROR : GPALEventType.EXCEPTION,
                 message, databaseSettings.Database, GPALObjectType.Database, ex);
 
             CallOnErrorHandler(databaseSettings);
@@ -632,16 +863,26 @@ namespace GenerallyPositive
 
         private static void CallOnErrorHandler(DatabaseSettings databaseSettings)
         {
-            if (null != databaseSettings.CallOnErrorHandler)
-                databaseSettings.CallOnErrorHandler(databaseSettings.Database);
-
-            if (null != databaseSettings.SqlTransaction)
+            // A failure inside the callback is recorded but does not call it again, which would repeat until the stack
+            // overflows when the failure persists.
+            if (null != databaseSettings.CallOnErrorHandler && null == databaseSettings.ErrorCallbackSince)
             {
-                databaseSettings.SqlTransaction.Rollback();
-                databaseSettings.SqlTransaction = null;
+                databaseSettings.ErrorCallbackSince = DateTime.Now;
+
+                try
+                {
+                    databaseSettings.CallOnErrorHandler(databaseSettings.Database);
+                }
+                finally
+                {
+                    databaseSettings.ErrorCallbackSince = null;
+                }
             }
 
-            if (null != databaseSettings.Connection && ConnectionState.Open == databaseSettings.Connection.State)
+            RollBack(databaseSettings, true);
+
+            // Open() keeps the connection, so one failed statement does not end the session
+            if (null == databaseSettings.OpenedAt && null != databaseSettings.Connection && ConnectionState.Open == databaseSettings.Connection.State)
             {
                 databaseSettings.Connection.Close();
                 databaseSettings.Connection = null;

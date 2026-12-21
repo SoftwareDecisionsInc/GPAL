@@ -98,7 +98,7 @@ namespace GenerallyPositive
         // every browser's engine unless it names its own; PuppeteerPort by default
         internal AutomationEngine AutomationEngine { get; set; } = AutomationEngine.PuppeteerPort;
         internal bool UseHardware { get => AutomationEngine.OttoMagicHW == AutomationEngine || AutomationEngine.PuppeteerPipeHW == AutomationEngine || AutomationEngine.PuppeteerPortHW == AutomationEngine || AutomationEngine.SeleniumHW == AutomationEngine; }
-        internal bool UseJavaScript { get => AutomationEngine.OttoMagic == AutomationEngine || AutomationEngine.SeleniumJS == AutomationEngine; }
+        internal bool UseJavaScript { get => AutomationEngine.OttoMagic == AutomationEngine || AutomationEngine.OttoMagicTrusted == AutomationEngine || AutomationEngine.SeleniumJS == AutomationEngine; }
         // Where an OAuth redirect lands and the token is read back. Set when a credential is used (see
         // ResolveTokenUrl).
         internal string OAuthTokenUrl { get; set; }

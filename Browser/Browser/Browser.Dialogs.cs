@@ -104,7 +104,7 @@ namespace GenerallyPositive.Browser
         {
             // Return if the engine is unreachable, or dialogs are off and the override was never registered. A
             // registered override must be told to stop.
-            if (false == EngineReachable || (null == BrowserSettings.DialogsAccepted && false == _dialogRegistered))
+            if (false == EngineReachable || null != GoneAt || (null == BrowserSettings.DialogsAccepted && false == _dialogRegistered))
                 return;
 
             if (true == InPageDialogs)

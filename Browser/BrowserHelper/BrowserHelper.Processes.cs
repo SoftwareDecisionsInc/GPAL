@@ -258,7 +258,7 @@ namespace GenerallyPositive.Browser
                 {
                     // Browser.close is CDP's own orderly shutdown. Not over a dead connection: a browser that ended
                     // with its last window leaves nothing to answer, and sending would first try to reconnect.
-                    if (false == aBrowser.BrowserSettings.Process?.HasExited && true == aBrowser.BrowserSettings.PuppeteerCommunicator.ConnectionOpen)
+                    if (false == aBrowser.BrowserSettings.Process?.HasExited && true == aBrowser.BrowserSettings.HasPuppeteerCommunicator && true == aBrowser.BrowserSettings.PuppeteerCommunicator.ConnectionOpen)
                     {
                         aBrowser.BrowserSettings.PuppeteerCommunicator.SendCommand(DevToolsMethods.BrowserClose, new Dictionary<string, object>(), null, timeoutSeconds: 2).GetAwaiter().GetResult();
 

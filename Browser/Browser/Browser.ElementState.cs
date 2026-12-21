@@ -82,7 +82,10 @@ namespace GenerallyPositive.Browser
         {
             pageSource = string.Empty;
 
-            if (true == UseOttoMagic)
+            // a browser found gone has no page, and that has been reported once
+            if (null != GoneAt)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped reading the page source: the browser is gone", this, GPALObjectType.Browser);
+            else if (true == UseOttoMagic)
             {
                 pageSource = MagicHelper.GetPageSource();
             }

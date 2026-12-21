@@ -22,7 +22,7 @@ using static GenerallyPositive.Enums;
 namespace GenerallyPositive
 {
     /// <summary>
-    /// Gherkin-style (Given/When/And/Then) wrapper for writing GPAL workflows as readable behavior-driven scenarios, backed by a Browser or Application instance.
+    /// Gherkin-style (Given/When/And/But/Then) wrapper for writing GPAL workflows as readable behavior-driven scenarios, backed by a Browser or Application instance.
     /// </summary>
     internal class Gherkin : IAllowGiven, IAllowWhen, IAllowAnd, IAllowThen
     {
@@ -96,29 +96,93 @@ namespace GenerallyPositive
         /// Runs the "When" action step immediately.
         /// </summary>
         /// <param name="step">Action representing the scenario's action.</param>
-        /// <returns>Fluent interface to continue with And.</returns>
-        public IAllowAnd When(Action step)
+        /// <returns>Fluent interface to continue with Then or And.</returns>
+        public IAllowThen When(Action step)
         {
             step();
             return this;
         }
 
         /// <inheritdoc cref="When(Action)"/>
-        public IAllowAnd When<T1>(Action<T1> step, T1 arg1)
+        public IAllowThen When<T1>(Action<T1> step, T1 arg1)
         {
             step(arg1);
             return this;
         }
 
         /// <inheritdoc cref="When(Action)"/>
-        public IAllowAnd When<T1, T2>(Action<T1, T2> step, T1 arg1, T2 arg2)
+        public IAllowThen When<T1, T2>(Action<T1, T2> step, T1 arg1, T2 arg2)
         {
             step(arg1, arg2);
             return this;
         }
 
         /// <inheritdoc cref="When(Action)"/>
-        public IAllowAnd When<T1, T2, T3>(Action<T1, T2, T3> step, T1 arg1, T2 arg2, T3 arg3)
+        public IAllowThen When<T1, T2, T3>(Action<T1, T2, T3> step, T1 arg1, T2 arg2, T3 arg3)
+        {
+            step(arg1, arg2, arg3);
+            return this;
+        }
+
+        /// <summary>
+        /// Runs another "Given" step, written as "And", immediately.
+        /// </summary>
+        /// <param name="step">Action representing the additional precondition.</param>
+        /// <returns>Fluent interface to continue with When or another And.</returns>
+        IAllowWhen IAllowWhen.And(Action step)
+        {
+            step();
+            return this;
+        }
+
+        /// <inheritdoc cref="IAllowWhen.And(Action)"/>
+        IAllowWhen IAllowWhen.And<T1>(Action<T1> step, T1 arg1)
+        {
+            step(arg1);
+            return this;
+        }
+
+        /// <inheritdoc cref="IAllowWhen.And(Action)"/>
+        IAllowWhen IAllowWhen.And<T1, T2>(Action<T1, T2> step, T1 arg1, T2 arg2)
+        {
+            step(arg1, arg2);
+            return this;
+        }
+
+        /// <inheritdoc cref="IAllowWhen.And(Action)"/>
+        IAllowWhen IAllowWhen.And<T1, T2, T3>(Action<T1, T2, T3> step, T1 arg1, T2 arg2, T3 arg3)
+        {
+            step(arg1, arg2, arg3);
+            return this;
+        }
+
+        /// <summary>
+        /// Runs another "Given" step, written as "But", immediately.
+        /// </summary>
+        /// <param name="step">Action representing the additional precondition.</param>
+        /// <returns>Fluent interface to continue with When, And or another But.</returns>
+        IAllowWhen IAllowWhen.But(Action step)
+        {
+            step();
+            return this;
+        }
+
+        /// <inheritdoc cref="IAllowWhen.But(Action)"/>
+        IAllowWhen IAllowWhen.But<T1>(Action<T1> step, T1 arg1)
+        {
+            step(arg1);
+            return this;
+        }
+
+        /// <inheritdoc cref="IAllowWhen.But(Action)"/>
+        IAllowWhen IAllowWhen.But<T1, T2>(Action<T1, T2> step, T1 arg1, T2 arg2)
+        {
+            step(arg1, arg2);
+            return this;
+        }
+
+        /// <inheritdoc cref="IAllowWhen.But(Action)"/>
+        IAllowWhen IAllowWhen.But<T1, T2, T3>(Action<T1, T2, T3> step, T1 arg1, T2 arg2, T3 arg3)
         {
             step(arg1, arg2, arg3);
             return this;
@@ -157,10 +221,42 @@ namespace GenerallyPositive
         }
 
         /// <summary>
+        /// Runs an additional "But" step immediately.
+        /// </summary>
+        /// <param name="step">Action representing the additional step.</param>
+        /// <returns>Fluent interface to continue with Then, And or another But.</returns>
+        public IAllowThen But(Action step)
+        {
+            step();
+            return this;
+        }
+
+        /// <inheritdoc cref="But(Action)"/>
+        public IAllowThen But<T1>(Action<T1> step, T1 arg1)
+        {
+            step(arg1);
+            return this;
+        }
+
+        /// <inheritdoc cref="But(Action)"/>
+        public IAllowThen But<T1, T2>(Action<T1, T2> step, T1 arg1, T2 arg2)
+        {
+            step(arg1, arg2);
+            return this;
+        }
+
+        /// <inheritdoc cref="But(Action)"/>
+        public IAllowThen But<T1, T2, T3>(Action<T1, T2, T3> step, T1 arg1, T2 arg2, T3 arg3)
+        {
+            step(arg1, arg2, arg3);
+            return this;
+        }
+
+        /// <summary>
         /// Runs the "Then" assertion/outcome step immediately.
         /// </summary>
         /// <param name="step">Action representing the scenario's expected outcome.</param>
-        /// <returns>Fluent interface to continue with another Then.</returns>
+        /// <returns>Fluent interface to continue with another Then or And.</returns>
         public IAllowThen Then(Action step)
         {
             step();

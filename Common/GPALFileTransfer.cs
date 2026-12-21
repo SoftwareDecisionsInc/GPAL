@@ -65,6 +65,23 @@ namespace GenerallyPositive
     }
 
     /// <summary>
+    /// What a command run over SSH did, as <see cref="GPALSSH.RunCommand(out CommandResult)"/> hands it back.
+    /// </summary>
+    public class CommandResult
+    {
+        /// <summary>The server it ran on</summary>
+        public string Host { get; internal set; }
+        /// <summary>What the command wrote to its output</summary>
+        public string Output { get; internal set; }
+        /// <summary>What the command wrote to its error output</summary>
+        public string Error { get; internal set; }
+        /// <summary>Its exit code, null when the server sent none</summary>
+        public int? ExitCode { get; internal set; }
+        /// <summary>When it ran</summary>
+        public DateTime Ran { get; internal set; }
+    }
+
+    /// <summary>
     /// The server and port every GPAL.Network object talks to, and the record of its last failure. Each setter returns
     /// the object's own interface, so its own settings stay available after it.
     /// </summary>
@@ -972,7 +989,7 @@ namespace GenerallyPositive
     ///     .WithHost("server.example.com")
     ///     .WithCredentials(credentials)
     ///     .WithCommand("df -h")
-    ///     .RunCommand(out string output);
+    ///     .RunCommand(out CommandResult diskSpace);
     /// </code>
     /// </example>
     public class GPALSSH : GPALRemote<IAllowSSHSettingsAndActions>, IGPALSSH
@@ -990,9 +1007,6 @@ namespace GenerallyPositive
 
         /// <summary>The fingerprint of the host key the server offered on the last connection</summary>
         public string HostKeyFingerprint => keys.Offered;
-
-        /// <summary>The exit code of the last command, null when it did not run or the server sent none</summary>
-        public int? LastExitCode { get; private set; }
 
         /// <summary>
         /// Returns this instance as <see cref="IGPALSSH"/>.
@@ -1025,7 +1039,7 @@ namespace GenerallyPositive
             return this;
         }
         /// <summary>
-        /// The command <see cref="RunCommand()"/> runs on the server.
+        /// The command <see cref="RunCommand(out CommandResult)"/> runs on the server.
         /// </summary>
         /// <param name="command">The command line</param>
         /// <returns>Fluent interface to continue the workflow</returns>
@@ -1034,26 +1048,39 @@ namespace GenerallyPositive
             this.command = command;
             return this;
         }
-        /// <summary>
-        /// Runs the command on the server. Its exit code is on <see cref="LastExitCode"/>.
-        /// </summary>
-        /// <returns>Fluent interface to continue the workflow</returns>
+        /// <summary>The exit code of the last command, null when it did not run or the server sent none. Kept for 1.x; use RunCommand(out CommandResult). Removed in 2.0.</summary>
+        [Obsolete("Use RunCommand(out CommandResult). Removed in 2.0.")]
+        public int? LastExitCode { get; private set; }
+
+        /// <summary>Kept for 1.x; use RunCommand(out CommandResult). Removed in 2.0.</summary>
+        [Obsolete("Use RunCommand(out CommandResult). Removed in 2.0.")]
         public IAllowSSHSettingsAndActions RunCommand()
         {
-            return RunCommand(out string _);
+            return RunCommand(out CommandResult _);
         }
-        /// <summary>
-        /// Runs the command on the server and hands back what it wrote to its output. Its exit code is on
-        /// <see cref="LastExitCode"/>; a code other than 0 is published as a warning with what it wrote to its error
-        /// output.
-        /// </summary>
-        /// <param name="output">What the command wrote to its output, null when it did not run</param>
-        /// <returns>Fluent interface to continue the workflow</returns>
+
+        /// <summary>Kept for 1.x; use RunCommand(out CommandResult). Removed in 2.0.</summary>
+        [Obsolete("Use RunCommand(out CommandResult). Removed in 2.0.")]
         public IAllowSSHSettingsAndActions RunCommand(out string output)
         {
-            output = null;
+            RunCommand(out CommandResult ran);
+            output = ran?.Output;
+            return this;
+        }
+
+        /// <summary>
+        /// Runs the command on the server and hands back what it wrote to its output and its error output, and its exit
+        /// code. A code other than 0 is published as a warning with what it wrote to its error output.
+        /// </summary>
+        /// <param name="result">What the command did, null when it did not run</param>
+        /// <returns>Fluent interface to continue the workflow</returns>
+        public IAllowSSHSettingsAndActions RunCommand(out CommandResult result)
+        {
+            result = null;
             LastError = null;
+#pragma warning disable CS0618 // the obsolete LastExitCode starts each command empty
             LastExitCode = null;
+#pragma warning restore CS0618
 
             if (true == string.IsNullOrWhiteSpace(command))
                 Failed(NetworkFailure.Configuration, $"No command to run over [{ProtocolName}]. Name one with .WithCommand()", null);
@@ -1073,13 +1100,20 @@ namespace GenerallyPositive
 
                         using (SshCommand ran = client.RunCommand(command))
                         {
-                            output = ran.Result;
-                            LastExitCode = ran.ExitStatus;
+                            int? exitCode = ran.ExitStatus;
+                            result = new CommandResult
+                            {
+                                Host = Host,
+                                Output = ran.Result,
+                                Error = ran.Error,
+                                ExitCode = exitCode,
+                                Ran = DateTime.Now
+                            };
 
-                            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Ran the command on [{Host}] over [{ProtocolName}], exit code [{(null == LastExitCode ? "none sent" : LastExitCode.ToString())}].", this, GPALObjectType.Other);
+                            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Ran the command on [{Host}] over [{ProtocolName}], exit code [{(null == exitCode ? "none sent" : exitCode.ToString())}].", this, GPALObjectType.Other);
 
-                            if (null != LastExitCode && 0 != LastExitCode)
-                                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"The command on [{Host}] over [{ProtocolName}] exited with code [{LastExitCode}]: [{ran.Error?.Trim()}]", this, GPALObjectType.Other);
+                            if (null != exitCode && 0 != exitCode)
+                                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"The command on [{Host}] over [{ProtocolName}] exited with code [{exitCode}]: [{ran.Error?.Trim()}]", this, GPALObjectType.Other);
                         }
                     }
                     catch (SshAuthenticationException ex)
@@ -1103,6 +1137,9 @@ namespace GenerallyPositive
                 }
             }
 
+#pragma warning disable CS0618 // the obsolete LastExitCode is kept filled for 1.x workflows
+            LastExitCode = result?.ExitCode;
+#pragma warning restore CS0618
             return this;
         }
     }

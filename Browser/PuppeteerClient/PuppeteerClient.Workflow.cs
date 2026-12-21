@@ -109,7 +109,9 @@ namespace GenerallyPositive.Browser
 
             if (result == null)
             {
-                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, "ExecuteInternalAsync returned null.", this, GPALObjectType.PuppeteerClient, null);
+                // a browser already reported gone has said why; the call that could not run has published its line
+                if (null == _puppeteerCommunicator.Browser?.GoneAt)
+                    GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, "ExecuteInternalAsync returned null.", this, GPALObjectType.PuppeteerClient, null);
                 return default(T);
             }
 

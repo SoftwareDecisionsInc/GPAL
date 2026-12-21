@@ -50,6 +50,7 @@ namespace GenerallyPositive.Browser
         private List<string>             _lookupVideoIds    = new List<string>();
         private List<string>             _searchTerms       = new List<string>();
         private int                      _position          = -1;
+        private GPALFile                 _videoFile;
 
         // which of the metadata settings the workflow gave, so UpdateVideo changes only those and keeps the rest
         private bool                     _titleGiven;
@@ -126,49 +127,84 @@ namespace GenerallyPositive.Browser
             return this;
         }
 
-        public YouTubeUploadResult Upload(GPALFile file)
+        /// <summary>
+        /// Sets the video file that <see cref="Upload(out YouTubeUploadResult)"/> and
+        /// <see cref="ReplaceVideo(out YouTubeUploadResult)"/> send.
+        /// </summary>
+        public IGPALYouTube WithVideoFile(GPALFile file)
         {
+            _videoFile = file;
+            return this;
+        }
+
+        /// <summary>
+        /// Uploads the file with the title, description and settings given. To have the uploaded video handed back,
+        /// give the file with <see cref="WithVideoFile"/> and call <see cref="Upload(out YouTubeUploadResult)"/>.
+        /// </summary>
+        public IGPALYouTube Upload(GPALFile file)
+        {
+            UploadFile(file);
+            return this;
+        }
+
+        /// <summary>
+        /// Uploads the file given with <see cref="WithVideoFile"/> and hands back the uploaded video, or null when
+        /// nothing was uploaded.
+        /// </summary>
+        public IGPALYouTube Upload(out YouTubeUploadResult video)
+        {
+            video = UploadFile(_videoFile);
+            return this;
+        }
+
+        // the upload both Upload actions make, and ReplaceVideo for the new video
+        private YouTubeUploadResult UploadFile(GPALFile file)
+        {
+            YouTubeUploadResult retVal = null;
+            string filePath = file?.Filename;
+
             if (_credentials == null)
             {
                 GPAL.PublishSimpleEvent(GPALEventType.ERROR, "Credentials must be set before Upload.", this, GPALObjectType.YouTube);
-                return null;
             }
-
-            string filePath = file?.Filename;
-            if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
+            else if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
             {
                 GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"File not found: [{filePath}]", this, GPALObjectType.YouTube);
-                return null;
             }
-
-            try
+            else
             {
-                _credentials.FetchAccessToken(out string token);
-                if (string.IsNullOrEmpty(token))
+                try
                 {
-                    GPAL.PublishSimpleEvent(GPALEventType.ERROR, "Failed to fetch access token.", this, GPALObjectType.YouTube);
-                    return null;
+                    _credentials.FetchAccessToken(out string token);
+
+                    if (string.IsNullOrEmpty(token))
+                    {
+                        GPAL.PublishSimpleEvent(GPALEventType.ERROR, "Failed to fetch access token.", this, GPALObjectType.YouTube);
+                    }
+                    else
+                    {
+                        GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Uploading: [{Path.GetFileName(filePath)}]", this, GPALObjectType.YouTube);
+
+                        string uploadUri = InitiateResumableUpload(token, filePath);
+                        string videoId = string.IsNullOrEmpty(uploadUri) ? null : UploadVideoBytes(uploadUri, filePath);
+
+                        if (false == string.IsNullOrEmpty(videoId))
+                        {
+                            string url = $"https://youtu.be/{videoId}";
+                            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Upload complete: [{url}]", this, GPALObjectType.YouTube);
+                            if (!string.IsNullOrEmpty(_playlistId))
+                                AddVideoToPlaylist(token, _playlistId, videoId, -1, GPALEventType.ERROR);
+                            retVal = new YouTubeUploadResult(videoId, url, "uploaded");
+                        }
+                    }
                 }
-
-                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Uploading: [{Path.GetFileName(filePath)}]", this, GPALObjectType.YouTube);
-
-                string uploadUri = InitiateResumableUpload(token, filePath);
-                if (string.IsNullOrEmpty(uploadUri)) return null;
-
-                string videoId = UploadVideoBytes(uploadUri, filePath);
-                if (string.IsNullOrEmpty(videoId)) return null;
-
-                string url = $"https://youtu.be/{videoId}";
-                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Upload complete: [{url}]", this, GPALObjectType.YouTube);
-                if (!string.IsNullOrEmpty(_playlistId))
-                    AddVideoToPlaylist(token, _playlistId, videoId, -1, GPALEventType.ERROR);
-                return new YouTubeUploadResult(videoId, url, "uploaded");
+                catch (Exception ex)
+                {
+                    GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, "YouTube upload failed.", this, GPALObjectType.YouTube, ex);
+                }
             }
-            catch (Exception ex)
-            {
-                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, "YouTube upload failed.", this, GPALObjectType.YouTube, ex);
-                return null;
-            }
+
+            return retVal;
         }
 
         // -- Schedule chain ----------------------------------------------------
@@ -278,9 +314,10 @@ namespace GenerallyPositive.Browser
         /// Use this in console apps or any context without a WinForms message loop to
         /// prevent the process from exiting before the background thread completes.
         /// </summary>
-        public void WaitForCompletion()
+        public IGPALYouTube WaitForCompletion()
         {
             _completionEvent.Wait();
+            return this;
         }
 
         private void AppendToOutput(string message)
@@ -536,57 +573,86 @@ namespace GenerallyPositive.Browser
             return this;
         }
 
-        public YouTubePlaylistResult CreatePlaylist()
+        /// <summary>
+        /// Creates the playlist from the title, description and privacy given. To have it handed back, call
+        /// <see cref="CreatePlaylist(out YouTubePlaylistResult)"/>.
+        /// </summary>
+        public IGPALYouTube CreatePlaylist()
         {
+            NewPlaylist();
+            return this;
+        }
+
+        /// <summary>
+        /// Creates the playlist from the title, description and privacy given and hands it back, or null when none
+        /// was created.
+        /// </summary>
+        public IGPALYouTube CreatePlaylist(out YouTubePlaylistResult playlist)
+        {
+            playlist = NewPlaylist();
+            return this;
+        }
+
+        // the playlist both CreatePlaylist actions make
+        private YouTubePlaylistResult NewPlaylist()
+        {
+            YouTubePlaylistResult retVal = null;
+
             if (_credentials == null)
             {
                 GPAL.PublishSimpleEvent(GPALEventType.ERROR, "CreatePlaylist: credentials not set.", this, GPALObjectType.YouTube);
-                return null;
             }
-            try
+            else
             {
-                _credentials.FetchAccessToken(out string token);
-                if (string.IsNullOrEmpty(token))
+                try
                 {
-                    GPAL.PublishSimpleEvent(GPALEventType.ERROR, "CreatePlaylist: failed to fetch access token.", this, GPALObjectType.YouTube);
-                    return null;
-                }
+                    _credentials.FetchAccessToken(out string token);
 
-                string body = "{\"snippet\":{\"title\":" + JsonString(_title)
-                    + ",\"description\":" + JsonString(_description)
-                    + "},\"status\":{\"privacyStatus\":" + JsonString(PrivacyString()) + "}}";
-                byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
-
-                using (var client = new HttpClient())
-                using (var req = new HttpRequestMessage(HttpMethod.Post, PlaylistCreateUrl))
-                {
-                    req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                    req.Content = new ByteArrayContent(bodyBytes);
-                    req.Content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json");
-
-                    using var resp = client.SendAsync(req).ConfigureAwait(false).GetAwaiter().GetResult();
-                    resp.EnsureSuccessStatusCode();
-
-                    string responseBody = resp.Content.ReadAsStringAsync().ConfigureAwait(false).GetAwaiter().GetResult();
-                    using (var doc = JsonDocument.Parse(responseBody))
+                    if (string.IsNullOrEmpty(token))
                     {
-                        if (doc.RootElement.TryGetProperty("id", out var idEl))
+                        GPAL.PublishSimpleEvent(GPALEventType.ERROR, "CreatePlaylist: failed to fetch access token.", this, GPALObjectType.YouTube);
+                    }
+                    else
+                    {
+                        string body = "{\"snippet\":{\"title\":" + JsonString(_title)
+                            + ",\"description\":" + JsonString(_description)
+                            + "},\"status\":{\"privacyStatus\":" + JsonString(PrivacyString()) + "}}";
+                        byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
+
+                        using (var client = new HttpClient())
+                        using (var req = new HttpRequestMessage(HttpMethod.Post, PlaylistCreateUrl))
                         {
-                            string playlistId = idEl.GetString();
-                            GPAL.PublishSimpleEvent(GPALEventType.INFO,
-                                $"Playlist created: https://www.youtube.com/playlist?list=[{playlistId}]", this, GPALObjectType.YouTube);
-                            return new YouTubePlaylistResult(playlistId);
+                            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                            req.Content = new ByteArrayContent(bodyBytes);
+                            req.Content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json");
+
+                            using var resp = client.SendAsync(req).ConfigureAwait(false).GetAwaiter().GetResult();
+                            resp.EnsureSuccessStatusCode();
+
+                            string responseBody = resp.Content.ReadAsStringAsync().ConfigureAwait(false).GetAwaiter().GetResult();
+                            using (var doc = JsonDocument.Parse(responseBody))
+                            {
+                                if (doc.RootElement.TryGetProperty("id", out var idEl))
+                                {
+                                    string playlistId = idEl.GetString();
+                                    GPAL.PublishSimpleEvent(GPALEventType.INFO,
+                                        $"Playlist created: https://www.youtube.com/playlist?list=[{playlistId}]", this, GPALObjectType.YouTube);
+                                    retVal = new YouTubePlaylistResult(playlistId);
+                                }
+                            }
                         }
+
+                        if (null == retVal)
+                            GPAL.PublishSimpleEvent(GPALEventType.ERROR, "CreatePlaylist: response missing playlist ID.", this, GPALObjectType.YouTube);
                     }
                 }
-                GPAL.PublishSimpleEvent(GPALEventType.ERROR, "CreatePlaylist: response missing playlist ID.", this, GPALObjectType.YouTube);
-                return null;
+                catch (Exception ex)
+                {
+                    GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, "CreatePlaylist failed.", this, GPALObjectType.YouTube, ex);
+                }
             }
-            catch (Exception ex)
-            {
-                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, "CreatePlaylist failed.", this, GPALObjectType.YouTube, ex);
-                return null;
-            }
+
+            return retVal;
         }
 
         public IGPALYouTube AddToPlaylist(string playlistId)
@@ -1141,8 +1207,24 @@ namespace GenerallyPositive.Browser
         /// playlists that held it. Waits for YouTube to process the new video first, checking at the interval set
         /// with WaitForProcessing. The old video is left on YouTube; deleting it is the workflow's decision.
         /// </summary>
-        /// <returns>The new video, with Status "processed", or null when nothing was uploaded.</returns>
-        public YouTubeUploadResult ReplaceVideo(GPALFile newVideo)
+        public IGPALYouTube ReplaceVideo(GPALFile newVideo)
+        {
+            Replace(newVideo);
+            return this;
+        }
+
+        /// <summary>
+        /// Does what <see cref="ReplaceVideo(GPALFile)"/> does with the file given with <see cref="WithVideoFile"/>,
+        /// and hands back the new video, with Status "processed", or null when nothing was uploaded.
+        /// </summary>
+        public IGPALYouTube ReplaceVideo(out YouTubeUploadResult newVideo)
+        {
+            newVideo = Replace(_videoFile);
+            return this;
+        }
+
+        // the replacement both ReplaceVideo actions make
+        private YouTubeUploadResult Replace(GPALFile newVideo)
         {
             YouTubeUploadResult retVal = null;
             string filePath = newVideo?.Filename;
@@ -1522,7 +1604,7 @@ namespace GenerallyPositive.Browser
             return ok;
         }
 
-        // uploads the file with the old video's title, description, tags, category and privacy through Upload,
+        // uploads the file with the old video's title, description, tags, category and privacy through UploadFile,
         // putting the chain's own settings back afterwards. the playlist from WithPlaylist is left out, since the
         // new video's playlists are the old one's
         private YouTubeUploadResult UploadAsReplacement(GPALFile file, YouTubeVideoInfo old)
@@ -1541,7 +1623,7 @@ namespace GenerallyPositive.Browser
             _category    = int.TryParse(old.CategoryId, out int categoryId) ? (YouTubeCategory)categoryId : _category;
             _playlistId  = null;
 
-            YouTubeUploadResult uploaded = Upload(file);
+            YouTubeUploadResult uploaded = UploadFile(file);
 
             _title       = title;
             _description = description;

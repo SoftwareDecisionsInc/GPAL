@@ -46,6 +46,9 @@ namespace GenerallyPositive.GPALForm
             ControlType = FormControlType.TextArea;
         }
 
+        // Lines are appended to a text area, so its Text is set in order with them
+        internal override bool AppendsLines => true;
+
         public IAllowControlSettingsAndPlaceholder WithPlaceholder(string PlaceholderText)
         {
             PlaceHolder = PlaceholderText;

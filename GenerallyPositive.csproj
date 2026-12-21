@@ -102,38 +102,38 @@
     <PackageReference Include="ClosedXML" Version="0.105.1" />
     <!-- FTP and FTPS for GPAL.Ftp and GPAL.Ftps -->
     <PackageReference Include="FluentFTP" Version="55.1.0" />
-    <PackageReference Include="HtmlAgilityPack" Version="1.13.0" />
+    <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
     <PackageReference Include="MailKit" Version="4.18.1" />
     <PackageReference Include="Microsoft.OpenApi.Readers" Version="1.6.31" />
     <PackageReference Include="MimeKit" Version="4.18.1" />
     <PackageReference Include="Nager.PublicSuffix" Version="3.8.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageReference Include="ReverseMarkdown" Version="6.2.1" />
+    <PackageReference Include="ReverseMarkdown" Version="6.4.1" />
     <!-- opens 7z, rar and tar archives in a GPALFile path, and writes tar and tar.gz; zip and gz use .NET's own -->
     <PackageReference Include="SharpCompress" Version="0.50.5" />
     <!-- SFTP and SSH for GPAL.SFtp and GPAL.SSH -->
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
-    <PackageReference Include="Selenium.Support" Version="4.51.0" />
-    <PackageReference Include="Selenium.WebDriver" Version="4.51.0" />
-    <PackageReference Include="YamlDotNet" Version="18.1.0" />
-    <!-- the SQL Server client for both targets, and its Microsoft Entra ID (Active Directory) sign-in -->
+    <PackageReference Include="Selenium.Support" Version="4.55.0" />
+    <PackageReference Include="Selenium.WebDriver" Version="4.55.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.1" />
+    <!-- the SQL Server client for both targets. Microsoft Entra ID (Active Directory) sign-in is SqlClient's
+         Microsoft.Data.SqlClient.Extensions.Azure, which a program that signs in that way adds itself -->
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
-    <PackageReference Include="Microsoft.Data.SqlClient.Extensions.Azure" Version="7.1.1" />
     <!-- the patched Pkcs on both targets. SqlClient asks for 8.0.1 on .NET Framework and MimeKit for 10.0.0 on
          .NET 10, both with known vulnerabilities -->
-    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
   </ItemGroup>
 
   <!-- what net10 does not carry in the box: WMI and the WinForms chart control -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
-    <PackageReference Include="System.Management" Version="10.0.0" />
-    <PackageReference Include="WinForms.DataVisualization" Version="1.10.0" />
+    <PackageReference Include="System.Management" Version="10.0.16" />
+    <PackageReference Include="WinForms.DataVisualization" Version="1.10.2" />
   </ItemGroup>
 
   <!-- in the box on net10, packages on net48 -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <PackageReference Include="System.IO.Compression.ZipFile" Version="4.3.0" />
-    <PackageReference Include="System.Text.Json" Version="10.0.12" />
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
     <!-- ValueTuple is in-box on net48 (mscorlib), so this package suppresses copy-local,
          but System.Text.Json pulls it transitively and the auto-generated binding redirect
          demands assembly 4.0.5.0, which nothing on disk provides (in-box facade is 4.0.0.0).

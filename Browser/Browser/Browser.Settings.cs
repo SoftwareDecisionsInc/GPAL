@@ -567,8 +567,8 @@ namespace GenerallyPositive.Browser
             BrowserSettings.WaitOnNetworkIdle = false;
             BrowserSettings.WaitForDocumentReadyTimeoutMs = timeoutInMs;
 
-            // A Selenium driver already running gets the new page-load limit too
-            if (null != BrowserSettings.BrowserDriver)
+            // A Selenium driver already running gets the new page-load limit too; one found gone has ended
+            if (null != BrowserSettings.BrowserDriver && null == GoneAt)
                 BrowserSettings.BrowserDriver.Manage().Timeouts().PageLoad = TimeSpan.FromMilliseconds(timeoutInMs);
 
             return this;
@@ -605,7 +605,7 @@ namespace GenerallyPositive.Browser
         ///         .WithDriverLocation(@"c:\drivers")
         ///         .GoTo("https://www.ebay.com/")
         ///         .WithNetworkIdleTimeoutMs(500)  // already the default value
-        ///         .WithNetworkIdlePruneMs(10_000) // already the default value
+        ///         .WithNetworkIdlePruneMs(3_000)  // already the default value
         ///         .WithNetworkIdleMaxConnections(0)   // already the default value
         ///         .WithWaitOnNetworkIdle(true)
         ///         .WithSelector(inputSearchSelector)
@@ -631,7 +631,7 @@ namespace GenerallyPositive.Browser
         ///         .WithDriverLocation(@"c:\drivers")
         ///         .GoTo("https://www.ebay.com/")
         ///         .WithNetworkIdleTimeoutMs(500)  // already the default value
-        ///         .WithNetworkIdlePruneMs(10_000) // already the default value
+        ///         .WithNetworkIdlePruneMs(3_000)  // already the default value
         ///         .WithNetworkIdleMaxConnections(0)   // already the default value
         ///         .WithWaitOnIdleConnection(true)
         ///         .WithSelector(inputSearchSelector)
@@ -655,7 +655,7 @@ namespace GenerallyPositive.Browser
         ///         .WithDriverLocation(@"c:\drivers")
         ///         .GoTo("https://www.ebay.com/")
         ///         .WithNetworkIdleTimeoutMs(500)  // already the default value
-        ///         .WithNetworkIdlePruneMs(10_000) // already the default value
+        ///         .WithNetworkIdlePruneMs(3_000)  // already the default value
         ///         .WithNetworkIdleMaxConnections(0)   // already the default value
         ///         .WithWaitOnIdleConnection(true)
         ///         .WithSelector(inputSearchSelector)
@@ -681,7 +681,7 @@ namespace GenerallyPositive.Browser
         ///         .WithDriverLocation(@"c:\drivers")
         ///         .GoTo("https://www.ebay.com/")
         ///         .WithNetworkIdleTimeoutMs(500)  // already the default value
-        ///         .WithNetworkIdlePruneMs(10_000) // already the default value
+        ///         .WithNetworkIdlePruneMs(3_000)  // already the default value
         ///         .WithNetworkIdleMaxConnections(0)   // already the default value
         ///         .WithWaitOnIdleConnection(true)
         ///         .WithSelector(inputSearchSelector)
@@ -910,7 +910,8 @@ namespace GenerallyPositive.Browser
 
             // An open browser is resized now. Chromium will not resize a maximized or full screen window, so the window
             // goes back to normal first
-            if (null != BrowserSettings.Process || 0 != BrowserSettings.ServiceDriverPid)
+            // a browser found gone keeps the size for nothing, and that has been reported once
+            if (null == GoneAt && (null != BrowserSettings.Process || 0 != BrowserSettings.ServiceDriverPid))
             {
                 BrowserSettings.FullScreen = false;
                 BrowserSettings.Maximize = false;
@@ -972,6 +973,22 @@ namespace GenerallyPositive.Browser
             {
                 // set this in the selector by calling it fluently, then resolve it again, as for a selector added with it
                 _ = BrowserSettings.CurrentSelector.WithJavaScript;
+                ResolveInteractionType(BrowserSettings.CurrentSelector);
+                return this;
+            }
+        }
+        /// <summary>
+        /// Specifies trusted input for the Selector just defined with .WithSelector. Use this to override what is defined on the Selector.<br/>
+        /// Under OttoMagic, clicks, fills and keys go through the browser's own input pipeline, as a person's would.
+        /// Puppeteer and Selenium use their own input, which is already trusted.<br/>
+        /// The OttoMagicTrusted engine does this for every selector.
+        /// </summary>
+        public IAllowAfterAnySelector WithTrusted
+        {
+            get
+            {
+                // set this in the selector by calling it fluently, then resolve it again, as for a selector added with it
+                _ = BrowserSettings.CurrentSelector.WithTrusted;
                 ResolveInteractionType(BrowserSettings.CurrentSelector);
                 return this;
             }

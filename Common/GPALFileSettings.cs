@@ -123,6 +123,32 @@ namespace GenerallyPositive
             return setting;
         }
         /// <summary>
+        /// The column names set in code for a file, read from the settings given, not from ColumnList, which the
+        /// workbook reader also fills with the names a header line reads in. The first list given when one list is used
+        /// for all files. Null when no names were set in code for the file.
+        /// </summary>
+        /// <param name="fileIdx">The file, by its place among the files</param>
+        /// <returns>A copy of the names, or null</returns>
+        internal List<string> ColumnNamesFromCode(int fileIdx)
+        {
+            List<string> names = null;
+            int firstFile = 0;
+
+            for (int name = 0; name < FilesPerName.Count; name++)
+            {
+                List<string> given = SettingFor(nameof(ColumnList), name) as List<string>;
+
+                if (true == UseOneHeaderForAllFiles && null == names && null != given && 0 < given.Count)
+                    names = given;
+                else if (false == UseOneHeaderForAllFiles && firstFile <= fileIdx && fileIdx < firstFile + FilesPerName[name])
+                    names = given;
+
+                firstFile += FilesPerName[name];
+            }
+
+            return null != names && 0 < names.Count ? new List<string>(names) : null;
+        }
+        /// <summary>
         /// Rebuilds a per-file list of a kind from the units: each file gets its name's setting, or the unset value when
         /// its unit gave none. A list of a kind no unit gave stays empty, as when nothing was given.
         /// </summary>

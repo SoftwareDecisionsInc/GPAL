@@ -42,6 +42,10 @@ namespace GenerallyPositive.GPALForm
     {
         private string _text = string.Empty;
 
+        // Held while a line goes into both the text and the queue, and while the form first draws the text and drops
+        // the queue, so a line appended as the control is built shows exactly once
+        private readonly object textGate = new object();
+
         internal GPALRichTextBox()
         {
             ControlType = FormControlType.RichTextBox;
@@ -59,10 +63,14 @@ namespace GenerallyPositive.GPALForm
             get => _text;
             set
             {
-                _text = value ?? string.Empty;
-                if (WindowsControl is RichTextBox rtb && true == Alive(rtb))
+                lock (textGate)
                 {
-                    PostToUi(rtb, () => RenderMarkdown(rtb, _text));
+                    _text = value ?? string.Empty;
+
+                    // Before the box has a handle, Realized draws the text; drawing here would make the handle on this
+                    // thread
+                    if (WindowsControl is RichTextBox rtb && true == Alive(rtb) && true == rtb.IsHandleCreated)
+                        PostToUi(rtb, Redraw);
                 }
             }
         }
@@ -76,9 +84,42 @@ namespace GenerallyPositive.GPALForm
         /// <param name="maxLines">Rolling cap; 0 means unlimited.</param>
         public void AppendLine(string text, int maxLines = 0)
         {
-            _text = 0 == _text.Length ? text : _text + Environment.NewLine + text;
+            lock (textGate)
+            {
+                _text = 0 == _text.Length ? text : _text + Environment.NewLine + text;
 
-            AppendLineCore(text, maxLines);
+                // the text keeps the lines the cap keeps, so a redraw shows the same lines and the text does not grow
+                if (0 < maxLines)
+                {
+                    string[] lines = _text.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
+
+                    if (maxLines < lines.Length)
+                        _text = string.Join(Environment.NewLine, lines, lines.Length - maxLines, maxLines);
+                }
+
+                AppendLineCore(text, maxLines);
+            }
+        }
+
+        /// <summary>
+        /// Called once the form has built this control: draws the text so far.
+        /// </summary>
+        internal override void Realized()
+        {
+            Redraw();
+        }
+
+        // Draws the whole text as it is now and drops the lines waiting to be written, which it already holds. Under
+        // the lock, so a line appended meanwhile is either in this draw or written after it, once either way
+        private void Redraw()
+        {
+            lock (textGate)
+            {
+                DropQueuedLines();
+
+                if (WindowsControl is RichTextBox rtb && true == Alive(rtb))
+                    RenderMarkdown(rtb, _text);
+            }
         }
 
         /// <summary>
@@ -86,9 +127,9 @@ namespace GenerallyPositive.GPALForm
         /// </summary>
         public void Clear()
         {
-            _text = string.Empty;
-
-            ClearLinesCore();
+            // Setting the text redraws it whole and drops the lines waiting, so a line appended just after the Clear
+            // is drawn and not wiped
+            Text = string.Empty;
         }
 
         /// <summary>
@@ -166,10 +207,25 @@ namespace GenerallyPositive.GPALForm
             Color baseColor = rtb.ForeColor;
             string codeFamily = "Courier New";
             string[] lines = (markdown ?? string.Empty).Replace("\r\n", "\n").Split('\n');
+            bool firstLine = true;
 
             foreach (string rawLine in lines)
             {
                 string line = rawLine;
+
+                // a line break goes between lines, not after the last, so lines appended later follow without a gap
+                if (false == firstLine)
+                {
+                    rtb.AppendText("\n");
+
+                    // the new line starts plain, not with the bullet and indent of the line before it
+                    rtb.SelectionStart = rtb.TextLength;
+                    rtb.SelectionLength = 0;
+                    rtb.SelectionBullet = false;
+                    rtb.SelectionIndent = 0;
+                }
+
+                firstLine = false;
 
                 int headingLevel = 0;
                 while (headingLevel < line.Length && line[headingLevel] == '#')
@@ -192,7 +248,7 @@ namespace GenerallyPositive.GPALForm
                     rtb.SelectionLength = 0;
                     rtb.SelectionFont = RenderFont(baseFont.FontFamily.Name, baseFont.Size, FontStyle.Regular);
                     rtb.SelectionColor = Color.Gray;
-                    rtb.AppendText(new string('-', 48) + "\n");
+                    rtb.AppendText(new string('-', 48));
                     continue;
                 }
 
@@ -229,7 +285,6 @@ namespace GenerallyPositive.GPALForm
                     rtb.SelectionColor = isCode ? Color.SteelBlue : (color ?? baseColor);
                     rtb.AppendText(segmentText);
                 }
-                rtb.AppendText("\n");
 
                 if (isListItem)
                 {

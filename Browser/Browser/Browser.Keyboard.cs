@@ -333,54 +333,60 @@ namespace GenerallyPositive.Browser
         /// <returns>Fluent interface to write your workflow</returns>
         public IAllowBrowserActionOrAnySelector PressModifierKey(ModifierKeys modifierKeys)
         {
-            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Pressed [{GetModifierKeys(modifierKeys)}]", this, GPALObjectType.Browser);
+            // a browser found gone takes no keys, and that has been reported once
+            if (null != GoneAt)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Skipped pressing [{GetModifierKeys(modifierKeys)}]: the browser is gone", this, GPALObjectType.Browser);
+            else
+            {
+                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Pressed [{GetModifierKeys(modifierKeys)}]", this, GPALObjectType.Browser);
 
-            if (ModifierKeys.NONE != modifierKeys)
-                if (false == BrowserSettings.UseHeadless && (true == BrowserSettings.UseHardware))
-                {
-                    HardwareHelper.PressModifierKey(modifierKeys);
-                }
-                else if (true == UseOttoMagic)
-                {
-                    MagicHelper.PressModifierKey(modifierKeys);
-                }
-                else if (true == UsePuppeteer || (true == BrowserSettings.UseHeadless && (true == BrowserSettings.UseHardware)))
-                {
-                    PuppeteerClient.PressModifierKey(modifierKeys).Execute();
-                }
-                else
-                {
-                    Actions actions = new Actions(BrowserDriver);
-                    bool anyKeySet = false;
+                if (ModifierKeys.NONE != modifierKeys)
+                    if (false == BrowserSettings.UseHeadless && (true == BrowserSettings.UseHardware))
+                    {
+                        HardwareHelper.PressModifierKey(modifierKeys);
+                    }
+                    else if (true == UseOttoMagic)
+                    {
+                        MagicHelper.PressModifierKey(modifierKeys);
+                    }
+                    else if (true == UsePuppeteer || (true == BrowserSettings.UseHeadless && (true == BrowserSettings.UseHardware)))
+                    {
+                        PuppeteerClient.PressModifierKey(modifierKeys).Execute();
+                    }
+                    else
+                    {
+                        Actions actions = new Actions(BrowserDriver);
+                        bool anyKeySet = false;
 
-                    if (modifierKeys.HasFlag(ModifierKeys.Alt))
-                    {
-                        actions.KeyDown(Keys.Alt);
-                        anyKeySet = true;
-                    }
-                    if (modifierKeys.HasFlag(ModifierKeys.Control))
-                    {
-                        actions.KeyDown(Keys.Control);
-                        anyKeySet = true;
-                    }
-                    if (modifierKeys.HasFlag(ModifierKeys.Shift))
-                    {
-                        actions.KeyDown(Keys.Shift);
-                        anyKeySet = true;
-                    }
-                    if (modifierKeys.HasFlag(ModifierKeys.Windows))
-                    {
-                        actions.KeyDown(Keys.Meta);
-                        anyKeySet = true;
-                    }
+                        if (modifierKeys.HasFlag(ModifierKeys.Alt))
+                        {
+                            actions.KeyDown(Keys.Alt);
+                            anyKeySet = true;
+                        }
+                        if (modifierKeys.HasFlag(ModifierKeys.Control))
+                        {
+                            actions.KeyDown(Keys.Control);
+                            anyKeySet = true;
+                        }
+                        if (modifierKeys.HasFlag(ModifierKeys.Shift))
+                        {
+                            actions.KeyDown(Keys.Shift);
+                            anyKeySet = true;
+                        }
+                        if (modifierKeys.HasFlag(ModifierKeys.Windows))
+                        {
+                            actions.KeyDown(Keys.Meta);
+                            anyKeySet = true;
+                        }
 
-                    ModifierKeys unsupported = modifierKeys & (ModifierKeys.Application | ModifierKeys.ScrollLock);
-                    if (ModifierKeys.NONE != unsupported)
-                        GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"PressModifierKey: [{GetModifierKeys(unsupported)}] is not supported via Selenium/WebDriver Actions and was ignored.", this, GPALObjectType.Browser);
+                        ModifierKeys unsupported = modifierKeys & (ModifierKeys.Application | ModifierKeys.ScrollLock);
+                        if (ModifierKeys.NONE != unsupported)
+                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"PressModifierKey: [{GetModifierKeys(unsupported)}] is not supported via Selenium/WebDriver Actions and was ignored.", this, GPALObjectType.Browser);
 
-                    if (true == anyKeySet)
-                        actions.Perform();
-                }
+                        if (true == anyKeySet)
+                            actions.Perform();
+                    }
+            }
 
             return this;
         }
@@ -403,54 +409,61 @@ namespace GenerallyPositive.Browser
         /// <returns>Fluent interface to write your workflow</returns>
         public IAllowBrowserActionOrAnySelector ReleaseModifierKey(ModifierKeys modifierKeys)
         {
-            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Released [{GetModifierKeys(modifierKeys)}]", this, GPALObjectType.Browser);
+            // a browser found gone takes no keys, and that has been reported once. A hardware key is down on the
+            // real keyboard, so it is let go all the same
+            if (null != GoneAt && false == (false == BrowserSettings.UseHeadless && true == BrowserSettings.UseHardware))
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Skipped releasing [{GetModifierKeys(modifierKeys)}]: the browser is gone", this, GPALObjectType.Browser);
+            else
+            {
+                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Released [{GetModifierKeys(modifierKeys)}]", this, GPALObjectType.Browser);
 
-            if (ModifierKeys.NONE != modifierKeys)
-                if (false == BrowserSettings.UseHeadless && (true == BrowserSettings.UseHardware))
-                {
-                    HardwareHelper.ReleaseModifierKeys(modifierKeys);
-                }
-                else if (true == UseOttoMagic)
-                {
-                    MagicHelper.ReleaseModifierKey(modifierKeys);
-                }
-                else if (true == UsePuppeteer || (true == BrowserSettings.UseHeadless && (true == BrowserSettings.UseHardware)))
-                {
-                    PuppeteerClient.ReleaseModifierKey(modifierKeys).Execute();
-                }
-                else
-                {
-                    Actions actions = new Actions(BrowserDriver);
-                    bool anyKeySet = false;
+                if (ModifierKeys.NONE != modifierKeys)
+                    if (false == BrowserSettings.UseHeadless && (true == BrowserSettings.UseHardware))
+                    {
+                        HardwareHelper.ReleaseModifierKeys(modifierKeys);
+                    }
+                    else if (true == UseOttoMagic)
+                    {
+                        MagicHelper.ReleaseModifierKey(modifierKeys);
+                    }
+                    else if (true == UsePuppeteer || (true == BrowserSettings.UseHeadless && (true == BrowserSettings.UseHardware)))
+                    {
+                        PuppeteerClient.ReleaseModifierKey(modifierKeys).Execute();
+                    }
+                    else
+                    {
+                        Actions actions = new Actions(BrowserDriver);
+                        bool anyKeySet = false;
 
-                    if (modifierKeys.HasFlag(ModifierKeys.Alt))
-                    {
-                        actions.KeyUp(Keys.Alt);
-                        anyKeySet = true;
-                    }
-                    if (modifierKeys.HasFlag(ModifierKeys.Control))
-                    {
-                        actions.KeyUp(Keys.Control);
-                        anyKeySet = true;
-                    }
-                    if (modifierKeys.HasFlag(ModifierKeys.Shift))
-                    {
-                        actions.KeyUp(Keys.Shift);
-                        anyKeySet = true;
-                    }
-                    if (modifierKeys.HasFlag(ModifierKeys.Windows))
-                    {
-                        actions.KeyUp(Keys.Meta);
-                        anyKeySet = true;
-                    }
+                        if (modifierKeys.HasFlag(ModifierKeys.Alt))
+                        {
+                            actions.KeyUp(Keys.Alt);
+                            anyKeySet = true;
+                        }
+                        if (modifierKeys.HasFlag(ModifierKeys.Control))
+                        {
+                            actions.KeyUp(Keys.Control);
+                            anyKeySet = true;
+                        }
+                        if (modifierKeys.HasFlag(ModifierKeys.Shift))
+                        {
+                            actions.KeyUp(Keys.Shift);
+                            anyKeySet = true;
+                        }
+                        if (modifierKeys.HasFlag(ModifierKeys.Windows))
+                        {
+                            actions.KeyUp(Keys.Meta);
+                            anyKeySet = true;
+                        }
 
-                    ModifierKeys unsupported = modifierKeys & (ModifierKeys.Application | ModifierKeys.ScrollLock);
-                    if (ModifierKeys.NONE != unsupported)
-                        GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"ReleaseModifierKey: [{GetModifierKeys(unsupported)}] is not supported via Selenium/WebDriver Actions and was ignored.", this, GPALObjectType.Browser);
+                        ModifierKeys unsupported = modifierKeys & (ModifierKeys.Application | ModifierKeys.ScrollLock);
+                        if (ModifierKeys.NONE != unsupported)
+                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"ReleaseModifierKey: [{GetModifierKeys(unsupported)}] is not supported via Selenium/WebDriver Actions and was ignored.", this, GPALObjectType.Browser);
 
-                    if (true == anyKeySet)
-                        actions.Perform();
-                }
+                        if (true == anyKeySet)
+                            actions.Perform();
+                    }
+            }
 
             return this;
         }

@@ -84,7 +84,9 @@ namespace GenerallyPositive.Browser
                     null, FindWebElementsByClassName, FindWebElementsByPlaceholder, FindWebElementsByHRef
                 };
 
-            foreach (var selectorPathEntry in selector.SelectorPaths)
+            // a browser found gone has no page to search, and that has been reported once: no path is tried, so
+            // nothing is found
+            foreach (var selectorPathEntry in selector.SelectorPaths.Where(_ => null == browser.GoneAt))
             {
             tryAgain:   // KLUDGE: goto retries this selector path; an inner loop would capture the continue that moves to the next selector path
                 int textLength = selectorPathEntry.SelectorPath.Length - 1;
@@ -1566,6 +1568,7 @@ namespace GenerallyPositive.Browser
             bool waitForHidden = ElementState.Hidden == browser.CurrentUOW.WaitForElementState;
 
             var sw = Stopwatch.StartNew();
+            bool usable = true;     // false once the browser is gone: nothing can appear, so the wait ends
             do
             {
                 // the polls publish nothing; the wait publishes one line when it is over
@@ -1573,11 +1576,16 @@ namespace GenerallyPositive.Browser
                     out matchedAll2, out matchedElements2, webElement, false, publish: false);
 
                 // sleep only while time remains, so the sleep time is never negative; a search that gives no list
-                // sleeps too, so the loop does not spin
+                // sleeps too, so the loop does not spin. Before sleeping, make sure there is still a browser to wait on
                 if (0 == (matchedElements2?.Count ?? 0) && false == waitForHidden && WaitTime.Immediate != timeoutInTicks && sw.ElapsedMilliseconds < timeoutInTicks)
-                    Thread.Sleep((int)Math.Min(1000, timeoutInTicks - sw.ElapsedMilliseconds));
+                {
+                    usable = browser.IsAlive;
 
-            } while (sw.ElapsedMilliseconds < timeoutInTicks && false == waitForHidden &&
+                    if (true == usable)
+                        Thread.Sleep((int)Math.Min(1000, timeoutInTicks - sw.ElapsedMilliseconds));
+                }
+
+            } while (true == usable && sw.ElapsedMilliseconds < timeoutInTicks && false == waitForHidden &&
                      (matchedElements2 == null || matchedElements2.Count == 0));
 
             // what the last search found, with its path in full, how long the wait took and what it allowed
@@ -1631,7 +1639,13 @@ namespace GenerallyPositive.Browser
                     : 0 < found.Count && found.All(element => IsElementInState(browser, element, state));
 
                 if (false == inState && sw.ElapsedMilliseconds < timeoutInTicks)
+                {
+                    // a browser that is gone cannot change state, so the wait ends
+                    if (false == browser.IsAlive)
+                        break;
+
                     Thread.Sleep((int)Math.Min(1000, timeoutInTicks - sw.ElapsedMilliseconds));
+                }
 
             } while (false == inState && sw.ElapsedMilliseconds < timeoutInTicks);
 
@@ -1698,7 +1712,7 @@ namespace GenerallyPositive.Browser
                     GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Error while waiting for state [{state}]", element, GPALObjectType.Other, ex);
                     retry = false;
                 }
-            } while (tmpTimeoutInTicks > 0 && retry);
+            } while (tmpTimeoutInTicks > 0 && retry && true == browser.IsAlive);   // a browser that is gone cannot change state
 
             GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Element not in state [{state}] within [{timeoutInTicks}] ms.", element, GPALObjectType.Other);
             return false;

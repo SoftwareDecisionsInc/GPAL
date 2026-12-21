@@ -184,8 +184,9 @@ namespace GenerallyPositive.Browser
         internal bool Maximize { get; set; } = false;
         internal bool Minimize { get; set; } = false;
         public bool UseHardware { get => AutomationEngine.OttoMagicHW == AutomationEngine || AutomationEngine.PuppeteerPipeHW == AutomationEngine || AutomationEngine.PuppeteerPortHW == AutomationEngine || AutomationEngine.SeleniumHW == AutomationEngine; }
-        public bool UseJavaScript { get => AutomationEngine.OttoMagic == AutomationEngine || AutomationEngine.SeleniumJS == AutomationEngine; }
-        public bool UseOttoMagic { get => AutomationEngine.OttoMagic == AutomationEngine || AutomationEngine.OttoMagicHW == AutomationEngine; }
+        public bool UseJavaScript { get => AutomationEngine.OttoMagic == AutomationEngine || AutomationEngine.OttoMagicTrusted == AutomationEngine || AutomationEngine.SeleniumJS == AutomationEngine; }
+        public bool UseOttoMagic { get => AutomationEngine.OttoMagic == AutomationEngine || AutomationEngine.OttoMagicHW == AutomationEngine || AutomationEngine.OttoMagicTrusted == AutomationEngine; }
+        public bool UseTrusted { get => AutomationEngine.OttoMagicTrusted == AutomationEngine; }
         public bool UsePuppeteer { get => AutomationEngine.PuppeteerPipe == AutomationEngine || AutomationEngine.PuppeteerPort == AutomationEngine || AutomationEngine.PuppeteerPortHW == AutomationEngine || AutomationEngine.PuppeteerPipeHW == AutomationEngine; }
         public bool UseSelenium { get => AutomationEngine.Selenium == AutomationEngine || AutomationEngine.SeleniumJS == AutomationEngine || AutomationEngine.SeleniumHW == AutomationEngine; }
 
@@ -291,8 +292,6 @@ namespace GenerallyPositive.Browser
         internal Rectangle WindowSize { get; set; }
         internal Size SavedWindowSize { get; set; }
         internal PageOrientation PageOrientation { get; set; }
-        internal object JavaScriptResultObj { get; set; }
-        internal string JavaScriptResultStr { get; set; }
         internal StorageAction StorageActionToRun { get; set; }
         internal bool StorageActionCalled { get; set; }
 

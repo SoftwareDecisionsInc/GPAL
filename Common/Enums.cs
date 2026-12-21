@@ -122,7 +122,7 @@ namespace GenerallyPositive
         /// </summary>
         public enum GPALFailure { None = 0, Navigation = 1 }
         /// <summary>
-        /// Why a mail call failed, read from GPALMail.LastError. A certificate error may need WithAcceptAnyCertificate,
+        /// Why a mail call failed, read from the Error of the MailResult a Send or Receive hands back. A certificate error may need WithAcceptAnyCertificate,
         /// a refused login a corrected credential, and an unanswered host neither.
         /// </summary>
         public enum MailFailure { None = 0, Configuration = 1, Certificate = 2, Connection = 3, Authentication = 4, Transfer = 5 }
@@ -469,7 +469,12 @@ namespace GenerallyPositive
             /// <summary>
             /// [Browser only]
             /// </summary>
-            OttoMagic
+            OttoMagic,
+            /// <summary>
+            /// [Browser only] OttoMagic clicks, fills and keys as trusted input, through the browser's own input
+            /// pipeline. Puppeteer and Selenium use their own input, which is already trusted
+            /// </summary>
+            Trusted
         }
         /// <summary>
         /// Match type of match entry<br/>
@@ -515,14 +520,16 @@ namespace GenerallyPositive
         }
         /// <summary>
         /// Automation engine and interaction mode used to drive the browser (OttoMagic, Puppeteer, or Selenium, with hardware-driven [HW] variants).
+        /// OttoMagicTrusted is OttoMagic with every click, fill and key made as trusted input.
         /// </summary>
-        public enum AutomationEngine { OttoMagic, OttoMagicHW, PuppeteerPort, PuppeteerPortHW, Selenium, SeleniumHW, SeleniumJS, PuppeteerPipe, PuppeteerPipeHW }
+        public enum AutomationEngine { OttoMagic, OttoMagicHW, PuppeteerPort, PuppeteerPortHW, Selenium, SeleniumHW, SeleniumJS, PuppeteerPipe, PuppeteerPipeHW, OttoMagicTrusted }
         #endregion <BrowserEnums>
         #region <DatabaseEnums>
         /// <summary>
-        /// The type of database being accessed.
+        /// The type of database being accessed. SQL Server is built in; SQLite, MySQL and PostgreSQL need the
+        /// GPAL.SQLite, GPAL.MySQL and GPAL.PostgreSQL packages, each registered once at startup.
         /// </summary>
-        public enum DatabaseType {  NotSet, SQLServer }
+        public enum DatabaseType {  NotSet, SQLServer, SQLite, MySQL, PostgreSQL }
         /// <summary>
         /// Which form to take off the clipboard or put on it. A clipboard holds several at once: a browser copy
         /// is Text and Html, a spreadsheet copy is Text and Html and an image.
@@ -785,6 +792,8 @@ namespace GenerallyPositive
             TopBrowser,
             TrustedLeftClick,
             TrustedMiddleClick,
+            TrustedType,
+            TrustedKey,
             Upload,
             WindowInnerHeight,
             WindowInnerWidth,

@@ -60,7 +60,7 @@ namespace GenerallyPositive.Browser
             var startTime = DateTime.UtcNow;
             int iteration = 0;
 
-            while (predicate(_browser) && (DateTime.UtcNow - startTime).TotalMilliseconds < _browser.BrowserSettings.WhileLoopTimeoutMs && iteration < _browser.BrowserSettings.WhileLoopMaxIterations)
+            while (null == _browser.GoneAt && predicate(_browser) && (DateTime.UtcNow - startTime).TotalMilliseconds < _browser.BrowserSettings.WhileLoopTimeoutMs && iteration < _browser.BrowserSettings.WhileLoopMaxIterations)
             {
                 _browser.WorkflowSetup(checkWaitFor: true, doMaintenance: true);
                 foreach (var workflow in _browser.BrowserSettings.Workflows)
@@ -99,7 +99,7 @@ namespace GenerallyPositive.Browser
             int iteration = 0;
             bool elementsFound = false;
 
-            while (!elementsFound && (DateTime.UtcNow - startTime).TotalMilliseconds < _browser.BrowserSettings.WhileLoopTimeoutMs && iteration < _browser.BrowserSettings.WhileLoopMaxIterations)
+            while (null == _browser.GoneAt && !elementsFound && (DateTime.UtcNow - startTime).TotalMilliseconds < _browser.BrowserSettings.WhileLoopTimeoutMs && iteration < _browser.BrowserSettings.WhileLoopMaxIterations)
             {
                 _browser.WorkflowSetup(checkWaitFor: true, doMaintenance: true);
                 foreach (var workflow in _browser.BrowserSettings.Workflows)
@@ -141,7 +141,7 @@ namespace GenerallyPositive.Browser
             var startTime = DateTime.UtcNow;
             int iteration = 0;
 
-            while (!predicate(_browser) && (DateTime.UtcNow - startTime).TotalMilliseconds < _browser.BrowserSettings.WhileLoopTimeoutMs && iteration < _browser.BrowserSettings.WhileLoopMaxIterations)
+            while (null == _browser.GoneAt && !predicate(_browser) && (DateTime.UtcNow - startTime).TotalMilliseconds < _browser.BrowserSettings.WhileLoopTimeoutMs && iteration < _browser.BrowserSettings.WhileLoopMaxIterations)
             {
                 _browser.WorkflowSetup(checkWaitFor: true, doMaintenance: true);
                 foreach (var workflow in _browser.BrowserSettings.Workflows)

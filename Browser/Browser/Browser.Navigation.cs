@@ -37,15 +37,21 @@ namespace GenerallyPositive.Browser
             get
             {
                 InAction(false, false);
-                // each engine's own Back; a history.back() script would leave Selenium unaware of the navigation
-                if (true == BrowserSettings.UseOttoMagic)
-                    MagicHelper.Back();
-                else if (true == BrowserSettings.UsePuppeteer)
-                    PuppeteerClient.Back().Execute();
+                // each engine's own Back; a history.back() script would leave Selenium unaware of the navigation. A
+                // browser found gone has no history, and that has been reported once
+                if (null != GoneAt)
+                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped going back a page: the browser is gone", this, GPALObjectType.Browser);
                 else
-                    BrowserDriver.Navigate().Back();
+                {
+                    if (true == BrowserSettings.UseOttoMagic)
+                        MagicHelper.Back();
+                    else if (true == BrowserSettings.UsePuppeteer)
+                        PuppeteerClient.Back().Execute();
+                    else
+                        BrowserDriver.Navigate().Back();
 
-                GPAL.PublishSimpleEvent(GPALEventType.INFO, "Went back a page.", this, GPALObjectType.Browser);
+                    GPAL.PublishSimpleEvent(GPALEventType.INFO, "Went back a page.", this, GPALObjectType.Browser);
+                }
 
                 return this;
             }
@@ -59,15 +65,21 @@ namespace GenerallyPositive.Browser
             get
             {
                 InAction(false, false);
-                // each engine's own Forward; a history.forward() script would leave Selenium unaware of the navigation
-                if (true == BrowserSettings.UseOttoMagic)
-                    MagicHelper.Forward();
-                else if (true == BrowserSettings.UsePuppeteer)
-                    PuppeteerClient.Forward().Execute();
+                // each engine's own Forward; a history.forward() script would leave Selenium unaware of the navigation.
+                // A browser found gone has no history, and that has been reported once
+                if (null != GoneAt)
+                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped going forward a page: the browser is gone", this, GPALObjectType.Browser);
                 else
-                    BrowserDriver.Navigate().Forward();
+                {
+                    if (true == BrowserSettings.UseOttoMagic)
+                        MagicHelper.Forward();
+                    else if (true == BrowserSettings.UsePuppeteer)
+                        PuppeteerClient.Forward().Execute();
+                    else
+                        BrowserDriver.Navigate().Forward();
 
-                GPAL.PublishSimpleEvent(GPALEventType.INFO, "Went forward a page.", this, GPALObjectType.Browser);
+                    GPAL.PublishSimpleEvent(GPALEventType.INFO, "Went forward a page.", this, GPALObjectType.Browser);
+                }
 
                 return this;
             }
@@ -82,19 +94,25 @@ namespace GenerallyPositive.Browser
             {
                 InAction(false, false);
 
-                if (true == BrowserSettings.UseOttoMagic)
-                {
-                    MagicHelper.Refresh();
-                    Thread.Sleep(500);  // gives the reload time to start, so document ready reads the new page
-                }
-                else if (true == UsePuppeteer)
-                    PuppeteerClient.Refresh().Execute();
+                // a browser found gone has no page to reload, and that has been reported once
+                if (null != GoneAt)
+                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Skipped refreshing [{BrowserSettings.CurrentURL}]: the browser is gone", this, GPALObjectType.Browser);
                 else
-                    BrowserDriver.Navigate().Refresh();
+                {
+                    if (true == BrowserSettings.UseOttoMagic)
+                    {
+                        MagicHelper.Refresh();
+                        Thread.Sleep(500);  // gives the reload time to start, so document ready reads the new page
+                    }
+                    else if (true == UsePuppeteer)
+                        PuppeteerClient.Refresh().Execute();
+                    else
+                        BrowserDriver.Navigate().Refresh();
 
-                BrowserHelper.CheckDocumentReady(this);
+                    BrowserHelper.CheckDocumentReady(this);
 
-                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Refreshed [{BrowserSettings.CurrentURL}].", this, GPALObjectType.Browser);
+                    GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Refreshed [{BrowserSettings.CurrentURL}].", this, GPALObjectType.Browser);
+                }
 
                 return this;
             }
@@ -170,7 +188,8 @@ namespace GenerallyPositive.Browser
             GPALUrl priorGPALUrl = BrowserSettings.CurrentGPALUrl;
             TabTuple priorTab = true == UseOttoMagic ? new TabTuple(GetActiveTabId(), priorUrl) : null;
             string priorHandle = null;   // the tab we are leaving, by id, filled in only when we open a new one
-            int tabsBefore = -1;
+            string newTabId = null;      // the tab we open, by its engine's id, so we can tell afterwards whether it survived
+            NewTabClosedItself = false;
 
             BrowserSettings.CurrentURL = URL?.Url;
             BrowserSettings.CurrentGPALUrl = URL;
@@ -232,13 +251,12 @@ namespace GenerallyPositive.Browser
                     }
                     else
                     {
-                        // what the browser has before we add ours, so we can tell afterwards whether ours survived
-                        tabsBefore = RealTabCount();
                         priorHandle = true == UseSelenium ? BrowserDriver.CurrentWindowHandle : null;   // to get back by id, not by position
                         tabsWeOpened++;
                         if (true == UseOttoMagic)
                         {
                             TabTuple tabTuple = MagicHelper.NewTab(URL);
+                            newTabId = 0 != (tabTuple?.TabId ?? 0) ? tabTuple.TabId.ToString() : null;
 
                             // Firefox answers about:blank for a tab that has not started its page yet. Recording that
                             // as the current url would make the ready check below skip the page, so the asked-for url
@@ -264,12 +282,14 @@ namespace GenerallyPositive.Browser
                             // NewTab already activates the new tab. NextTab here would wrap back to the original
                             // with two tabs, which would then be navigated and closed.
                             PuppeteerClient.NewTab().Execute();
+                            newTabId = PuppeteerCommunicator.GetCurrentTargetId();
                             PuppeteerClient.GoTo(URL).Execute();
                         }
                         else
                         {
                             BrowserDriver.SwitchTo().NewWindow(WindowType.Tab);
-                            RecordTabWindow(BrowserDriver.CurrentWindowHandle, priorHandle);   // a new tab of the window we were in
+                            newTabId = BrowserDriver.CurrentWindowHandle;
+                            RecordTabWindow(newTabId, priorHandle);   // a new tab of the window we were in
                             BrowserHelper.SeleniumGoToUrl(URL, BrowserSettings);
                         }
                     }
@@ -292,9 +312,11 @@ namespace GenerallyPositive.Browser
                         RaiseOnFail(GPALFailure.Navigation, $"[{URL?.Url}] did not load. [{PuppeteerCommunicator.LastNavigationError}]");
 
                     // A download url loads no page, so the browser silently closes the tab opened for it. If the tab
-                    // count is unchanged from before the new tab, back out. Comparing counts cancels out tabs GPAL
-                    // did not open.
-                    if (-1 != tabsBefore && RealTabCount() == tabsBefore)
+                    // we opened is gone, back out. It is asked for by its id, so tabs a page opens or closes meanwhile
+                    // do not count.
+                    NewTabClosedItself = null != newTabId && false == TabStillOpen(newTabId);
+
+                    if (true == NewTabClosedItself)
                         BackOutOfSelfClosedTab(URL, priorUrl, priorGPALUrl, priorTab, priorHandle);
                     else
                     {
@@ -331,6 +353,9 @@ namespace GenerallyPositive.Browser
                             // logged as loaded.
                             if (true == navigationFailed)
                                 GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{BrowserSettings.CurrentURL}] did not load. Continuing against whatever the browser is showing.");
+                            // the browser went while it was loading, which has been reported once already
+                            else if (null != GoneAt)
+                                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{BrowserSettings.CurrentURL}] did not load: the browser is gone.");
                             else
                                 GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{BrowserSettings.CurrentURL}] loaded.");
                         }
@@ -358,6 +383,9 @@ namespace GenerallyPositive.Browser
 
                 BrowserSettings.OpenInTab = false;  // .WithNewTab applies only once, so it must appear before each .GoTo
             }
+            // the browser was found gone: that has been reported once, and the navigation is skipped
+            else if (null != GoneAt)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Skipped going to [{URL?.Url}]: the browser is gone", this, GPALObjectType.Browser);
             else // we had a driver initialization falure
                 throw new GPALException("Driver initialization error. Please see mesages.");
 
@@ -386,7 +414,10 @@ namespace GenerallyPositive.Browser
 
             try
             {
-                if (true == BrowserSettings.UseOttoMagic)
+                // a browser found gone keeps the last url it had
+                if (null != GoneAt)
+                    currentUrl = BrowserSettings.CurrentURL;
+                else if (true == BrowserSettings.UseOttoMagic)
                     currentUrl = MagicHelper.GetCurrentUrl();
                 else if (true == UsePuppeteer)
                     currentUrl = BrowserSettings.Browser.PuppeteerClient.GetCurrentUrl().Execute<dynamic>();

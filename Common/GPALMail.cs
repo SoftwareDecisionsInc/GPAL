@@ -29,6 +29,19 @@ namespace GenerallyPositive
     using MimeKit;
 
     /// <summary>
+    /// What a <see cref="GPALMail.Send(out MailResult)"/> or <see cref="GPALMail.Receive(out MailResult)"/> did.
+    /// </summary>
+    public class MailResult
+    {
+        /// <summary>When the mail went out, null when it did not or the call was a Receive</summary>
+        public DateTime? Sent { get; internal set; }
+        /// <summary>Every message the mail object holds after the Receive, which keeps the ones earlier Receives brought until Clear; empty for a Send</summary>
+        public List<ReceivedEmail> Received { get; internal set; } = new List<ReceivedEmail>();
+        /// <summary>Why the call failed, null when it did not; a read that failed part way holds the messages read before it</summary>
+        public GPALMail.MailError Error { get; internal set; }
+    }
+
+    /// <summary>
     /// Provides a fluent API for configuring, sending, and receiving email via SMTP, IMAP, and POP.
     /// Supports specifying server connection settings, envelope details (from/to/cc/bcc, subject, body, attachments),
     /// sending mail through SMTP, retrieving messages from an IMAP inbox, and persisting/loading mail settings to/from a <see cref="GPALFile"/>.
@@ -183,11 +196,16 @@ namespace GenerallyPositive
 
         // Settings-file values, public so a form can show them. Message details belong to the envelope, the login to
         // the credential.
-        /// <summary>When the last <see cref="Send"/> went out, null when it did not.</summary>
-        public DateTime? Sent { get; private set; }
+        // when the last Send went out and why the last Send or Receive failed, handed back in a MailResult
+        private DateTime? _sent;
+        private MailError _lastError;
+
+        /// <summary>When the last <see cref="Send()"/> went out, null when it did not. Kept for 1.x; use Send(out MailResult). Removed in 2.0.</summary>
+        [Obsolete("Use Send(out MailResult). Removed in 2.0.")]
+        public DateTime? Sent => _sent;
 
         /// <summary>
-        /// Details of the last failure. <see cref="Sent"/> says whether the mail was sent; this says why not.
+        /// Why a send or a read failed, as a <see cref="MailResult"/> hands it back.
         /// </summary>
         public class MailError
         {
@@ -208,22 +226,22 @@ namespace GenerallyPositive
         }
 
         /// <summary>
-        /// The last failure, or null when the last call did not fail. Cleared at the start of <see cref="Send"/>
-        /// and <see cref="Receive()"/>, so it always describes the most recent one.
+        /// The last failure, or null when the last call did not fail. Kept for 1.x; use Send(out MailResult) or Receive(out MailResult). Removed in 2.0.
         /// </summary>
-        public MailError LastError { get; private set; }
+        [Obsolete("Use Send(out MailResult) or Receive(out MailResult). Removed in 2.0.")]
+        public MailError LastError => _lastError;
 
         /// <summary>
-        /// Records a failure in <see cref="LastError"/> and publishes it.
+        /// Records a failure for the MailResult and publishes it.
         /// </summary>
         /// <param name="failure">Which way it failed</param>
-        /// <param name="message">What to publish, which is also what LastError carries</param>
+        /// <param name="message">What to publish, which is also what the MailResult's Error carries</param>
         /// <param name="server">The server being talked to</param>
         /// <param name="port">The port on it</param>
         /// <param name="ex">The exception behind it, null where there was none</param>
         private void Failed(Enums.MailFailure failure, string message, string server, int port, Exception ex)
         {
-            LastError = new MailError
+            _lastError = new MailError
             {
                 Failure = failure,
                 Message = message,
@@ -545,9 +563,9 @@ namespace GenerallyPositive
         /// </example>
         public IAllowEmailEnvelopeAndActions Send()
         {
-            // Clear Sent and LastError at the start of the send.
-            Sent = null;
-            LastError = null;
+            // Clear what the last call found at the start of the send.
+            _sent = null;
+            _lastError = null;
 
             if (null == GPALMailSettings.FromEmailAddress)
             {
@@ -610,7 +628,7 @@ namespace GenerallyPositive
                             client.Send(message);
                             client.Disconnect(true);
 
-                            Sent = DateTime.Now;
+                            _sent = DateTime.Now;
                         }
                         catch (Exception ex)
                         {
@@ -634,7 +652,7 @@ namespace GenerallyPositive
         /// <returns>Fluent interface to continue configuring the email envelope and actions.</returns>
         public IAllowEmailEnvelopeAndActions Receive()
         {
-            LastError = null;
+            _lastError = null;
 
             // POP if a POP server is set, otherwise IMAP.
             if (false == string.IsNullOrWhiteSpace(GPALMailSettings.POPServerName))
@@ -648,7 +666,31 @@ namespace GenerallyPositive
         }
 
         /// <summary>
-        /// Reads the mail as <see cref="Receive"/> does and hands the messages over in one call.
+        /// Sends the message as <see cref="Send()"/> does and hands back when it went out, or why it did not.
+        /// </summary>
+        /// <param name="sent">Receives when the mail went out, or the error that stopped it</param>
+        /// <returns>Fluent interface to continue configuring the email envelope and actions.</returns>
+        public IAllowEmailEnvelopeAndActions Send(out MailResult sent)
+        {
+            Send();
+            sent = new MailResult { Sent = _sent, Error = _lastError };
+            return this;
+        }
+
+        /// <summary>
+        /// Reads the mail as <see cref="Receive()"/> does and hands back the messages, or why none could be read.
+        /// </summary>
+        /// <param name="received">Receives the messages the mail object holds, and the error when the read failed</param>
+        /// <returns>Fluent interface to continue configuring the email envelope and actions.</returns>
+        public IAllowEmailEnvelopeAndActions Receive(out MailResult received)
+        {
+            Receive(out List<ReceivedEmail> messages);
+            received = new MailResult { Received = messages, Error = _lastError };
+            return this;
+        }
+
+        /// <summary>
+        /// Reads the mail as <see cref="Receive()"/> does and hands the messages over in one call.
         /// </summary>
         /// <param name="receivedEmails">Receives the messages, empty when nothing was fetched</param>
         /// <returns>Fluent interface to continue configuring the email envelope and actions.</returns>
@@ -839,9 +881,9 @@ namespace GenerallyPositive
             int written = 0;
 
             foreach (ReceivedEmail received in GPALMailSettings.ReceivedEmails)
-                written += received.SaveTo(directory).Count;
+                written += received.SaveAttachments(directory).Count;
 
-            GPAL.PublishSimpleEvent(Enums.GPALEventType.INFO, $"Wrote [{written}] attachments to [{directory.Filename}].", this, Enums.GPALObjectType.Other);
+            GPAL.PublishSimpleEvent(Enums.GPALEventType.INFO, $"Wrote [{written}] attachments to [{directory?.Filename}].", this, Enums.GPALObjectType.Other);
 
             return this;
         }
@@ -1008,33 +1050,73 @@ namespace GenerallyPositive
         // The attachments, in memory until saved.
         internal List<MimeEntity> AttachmentParts { get; set; } = new List<MimeEntity>();
 
+        // the directory WithDirectory gave, written into by SaveTo(out)
+        private GPALFile _directory;
+
         /// <summary>
-        /// Writes this message's attachments into the given directory, creating it when it is not there,
-        /// and hands back a <see cref="GPALFile"/> for each one written. A file already there is replaced.
+        /// Writes this message's attachments into the given directory, creating it when it is not there.
+        /// A file already there is replaced.
         /// </summary>
         /// <param name="directory">The directory to write this message's attachments into</param>
-        /// <returns>The files written, empty when the message had no attachments.</returns>
-        public List<GPALFile> SaveTo(GPALFile directory)
+        /// <returns>This message, so the workflow carries on</returns>
+        public ReceivedEmail SaveTo(GPALFile directory)
+        {
+            SaveAttachments(directory);
+            return this;
+        }
+
+        /// <summary>
+        /// Sets the directory that <see cref="SaveTo(out List{GPALFile})"/> writes this message's attachments into.
+        /// </summary>
+        /// <param name="directory">The directory to write this message's attachments into</param>
+        /// <returns>This message, so the workflow carries on</returns>
+        public ReceivedEmail WithDirectory(GPALFile directory)
+        {
+            _directory = directory;
+            return this;
+        }
+
+        /// <summary>
+        /// Writes this message's attachments into the directory given with <see cref="WithDirectory"/>, creating it
+        /// when it is not there, and hands back a <see cref="GPALFile"/> for each one written. A file already there is replaced.
+        /// </summary>
+        /// <param name="saved">Receives the files written, empty when the message had no attachments</param>
+        /// <returns>This message, so the workflow carries on</returns>
+        public ReceivedEmail SaveTo(out List<GPALFile> saved)
+        {
+            saved = SaveAttachments(_directory);
+            return this;
+        }
+
+        // the writing both SaveTo actions do, and the mail's own SaveTo for every message
+        internal List<GPALFile> SaveAttachments(GPALFile directory)
         {
             List<GPALFile> retVal = new List<GPALFile>();
 
-            if (0 < AttachmentParts.Count)
-                Directory.CreateDirectory(directory.Filename);
-
-            foreach (MimeEntity attachment in AttachmentParts)
+            if (0 < AttachmentParts.Count && string.IsNullOrEmpty(directory?.Filename))
             {
-                // Use only the filename part of the attachment name, so ..\..\startup.cmd cannot escape the directory.
-                string filename = Path.GetFileName(attachment.ContentDisposition?.FileName ?? attachment.ContentType?.Name);
-                string path = Path.Combine(directory.Filename, filename);
+                GPAL.PublishSimpleEvent(Enums.GPALEventType.ERROR, $"No directory was given to write the [{AttachmentParts.Count}] attachments of [{Subject}] into.", this, Enums.GPALObjectType.Other);
+            }
+            else
+            {
+                if (0 < AttachmentParts.Count)
+                    Directory.CreateDirectory(directory.Filename);
 
-                FileHelper.EnsureFolderFor(path);
-                using (FileStream stream = File.Create(path))
-                    if (attachment is MimePart part)
-                        part.Content.DecodeTo(stream);
-                    else
-                        attachment.WriteTo(stream);
+                foreach (MimeEntity attachment in AttachmentParts)
+                {
+                    // Use only the filename part of the attachment name, so ..\..\startup.cmd cannot escape the directory.
+                    string filename = Path.GetFileName(attachment.ContentDisposition?.FileName ?? attachment.ContentType?.Name);
+                    string path = Path.Combine(directory.Filename, filename);
 
-                retVal.Add(path);
+                    FileHelper.EnsureFolderFor(path);
+                    using (FileStream stream = File.Create(path))
+                        if (attachment is MimePart part)
+                            part.Content.DecodeTo(stream);
+                        else
+                            attachment.WriteTo(stream);
+
+                    retVal.Add(path);
+                }
             }
 
             return retVal;

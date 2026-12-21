@@ -379,7 +379,8 @@ namespace GenerallyPositive.Browser
             var waited = System.Diagnostics.Stopwatch.StartNew();
             bool loaded = null == originBefore;   // nothing to compare against, so nothing to wait for
 
-            while (false == loaded && waited.ElapsedMilliseconds < timeoutMs)
+            // a browser found gone has no page to load, so the wait ends
+            while (false == loaded && waited.ElapsedMilliseconds < timeoutMs && null == Browser?.GoneAt)
             {
                 await Task.Delay(100, _cts.Token).ConfigureAwait(false);
 

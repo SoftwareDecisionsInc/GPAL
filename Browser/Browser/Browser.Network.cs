@@ -362,7 +362,8 @@ namespace GenerallyPositive.Browser
             GPALCall found = null;
             Stopwatch waited = Stopwatch.StartNew();
 
-            while (null == found && CallTemplateWaitMilliseconds > waited.ElapsedMilliseconds)
+            // a browser found gone makes no calls to wait for
+            while (null == found && null == GoneAt && CallTemplateWaitMilliseconds > waited.ElapsedMilliseconds)
             {
                 CaptureCalls(out List<GPALCall> calls);
 
@@ -379,7 +380,10 @@ namespace GenerallyPositive.Browser
 
             if (null == found)
             {
-                GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"No call matching [{BrowserSettings.CallFilter}] in [{waited.ElapsedMilliseconds}]ms, so there is no template", this, GPALObjectType.Browser);
+                if (null != GoneAt)
+                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped taking a call template: the browser is gone", this, GPALObjectType.Browser);
+                else
+                    GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"No call matching [{BrowserSettings.CallFilter}] in [{waited.ElapsedMilliseconds}]ms, so there is no template", this, GPALObjectType.Browser);
 
                 return this;
             }
@@ -440,7 +444,10 @@ namespace GenerallyPositive.Browser
                 return this;
             }
 
-            if (true == BrowserSettings.UseOttoMagic)
+            // a browser found gone records nothing, and that has been reported once
+            if (null != GoneAt)
+                BrowserSettings.CaptureCalls = capture;
+            else if (true == BrowserSettings.UseOttoMagic)
             {
                 // webRequest records outside the page, so recording survives navigation and includes requests no
                 // page script made.
@@ -497,7 +504,10 @@ namespace GenerallyPositive.Browser
         {
             CaptureCalls(true);
 
-            calls = true == BrowserSettings.UsePuppeteer
+            // a browser found gone has only what Puppeteer already holds
+            calls = null != GoneAt && false == BrowserSettings.UsePuppeteer
+                ? new List<GPALCall>()
+                : true == BrowserSettings.UsePuppeteer
                 ? true == BrowserSettings.HasPuppeteerCommunicator
                     ? new List<GPALCall>(BrowserSettings.PuppeteerCommunicator.CapturedCalls)
                     : new List<GPALCall>()
@@ -522,17 +532,22 @@ namespace GenerallyPositive.Browser
         /// <returns>Fluent interface to write your workflow</returns>
         public IAllowBrowserActionOrAnySelector ClearCapturedCalls()
         {
-            if (true == BrowserSettings.UseOttoMagic)
-                // Resend the capture settings with clear = true; the extension empties its list and keeps recording.
-                MagicHelper.CaptureCalls(BrowserSettings.CaptureCalls, BrowserSettings.CallFilter, true);
-            else if (true == BrowserSettings.UsePuppeteer)
+            // Puppeteer holds its list here; the others hold theirs in a browser, and one found gone has nothing left
+            // to clear
+            if (true == BrowserSettings.UsePuppeteer)
             {
                 if (true == BrowserSettings.HasPuppeteerCommunicator)
                     BrowserSettings.PuppeteerCommunicator.ClearCapturedCalls();
             }
-            else if (null != BrowserSettings.BrowserDriver)
-                // Selenium stores the calls in the page (window.__gpalCalls); empty that array.
-                BrowserHelper.ExecuteJavaScript(this, "window.__gpalCalls = []; return true;");
+            else if (null == GoneAt)
+            {
+                if (true == BrowserSettings.UseOttoMagic)
+                    // Resend the capture settings with clear = true; the extension empties its list and keeps recording.
+                    MagicHelper.CaptureCalls(BrowserSettings.CaptureCalls, BrowserSettings.CallFilter, true);
+                else if (null != BrowserSettings.BrowserDriver)
+                    // Selenium stores the calls in the page (window.__gpalCalls); empty that array.
+                    BrowserHelper.ExecuteJavaScript(this, "window.__gpalCalls = []; return true;");
+            }
 
             GPAL.PublishSimpleEvent(GPALEventType.DEBUG, "Forgot the calls captured so far.", this, GPALObjectType.Browser);
 

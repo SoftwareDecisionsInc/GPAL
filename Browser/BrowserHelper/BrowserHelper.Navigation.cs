@@ -546,11 +546,14 @@ namespace GenerallyPositive.Browser
 
             // Selenium marks the document with the html element and detects replacement by staleness, which
             // needs no script. The others take a stamp, which also carries the url the poll would otherwise
-            // fetch separately
+            // fetch separately. A Selenium browser that is gone has no document, and asking its driver would throw
             if (true == browser.UseSelenium)
-                mark = browser.BrowserDriver.FindElement(By.TagName("html"));
-            else if (true == browser.UsePuppeteer || true == browser.UseOttoMagic)
-                mark = DocumentStamp(browser);
+            {
+                if (true == browser.IsAlive)
+                    mark = browser.BrowserDriver.FindElement(By.TagName("html"));
+            }
+            else if (null == browser.GoneAt && (true == browser.UsePuppeteer || true == browser.UseOttoMagic))
+                mark = DocumentStamp(browser);   // a browser found gone has no document to stamp
 
             return mark;
         }
@@ -642,7 +645,7 @@ namespace GenerallyPositive.Browser
                         if (false == navigated && DateTime.Now < timeout)
                             Thread.Sleep(NavigationPollMs);
                     }
-                    while (false == navigated && DateTime.Now < timeout);
+                    while (false == navigated && DateTime.Now < timeout && null == browser.GoneAt);   // a browser found gone cannot navigate
             }
             finally
             {
@@ -717,7 +720,7 @@ namespace GenerallyPositive.Browser
                     if (false == retVal)
                         Thread.Sleep(pollMs);
                 }
-                while (false == retVal && DateTime.Now < timeout);
+                while (false == retVal && DateTime.Now < timeout && null == browser.GoneAt);   // a browser found gone gives no answer
 
             return retVal;
         }

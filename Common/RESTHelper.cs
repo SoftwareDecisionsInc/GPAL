@@ -166,6 +166,8 @@ namespace GenerallyPositive
             [ApiEndpoint.ClickPoint] = "click-point",
             [ApiEndpoint.TrustedLeftClick] = "trusted-left-click",
             [ApiEndpoint.TrustedMiddleClick] = "trusted-middle-click",
+            [ApiEndpoint.TrustedType] = "trusted-type",
+            [ApiEndpoint.TrustedKey] = "trusted-key",
             [ApiEndpoint.Upload] = "upload",
             [ApiEndpoint.WindowInnerHeight] = "window-inner-height",
             [ApiEndpoint.WindowInnerWidth] = "window-inner-width",

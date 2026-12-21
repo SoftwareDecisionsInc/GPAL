@@ -45,6 +45,7 @@ namespace GenerallyPositive
         internal List<IGPALGrid<string>> InputGrid { get; set; }
         internal IGPALGrid<string> OutputGrid { get; set; }
         internal IGPALGrid<string> ColumnNames { get; set; }
+        internal List<string> ColumnNamesFromCode { get; set; } = new List<string>();  // only the names WithColumnName(s) set in code, which overrule names read in; cleared by each WithInput. ColumnNames also takes names a conversion reads, so it cannot tell the two apart
         internal IGPALGrid<string> ExcelSheetNames { get; set; }   // a list for each filename supplied, or one for all. If not supplied, generate column1, column2...
         internal IGPALGrid<int> ExcelRowsPerSheet { get; set; }   // a list for each filename supplied, or one for all. If not supplied, generate column1, column2...
         internal List<Dictionary<object, dynamic>> InputDictionary { get; set; }

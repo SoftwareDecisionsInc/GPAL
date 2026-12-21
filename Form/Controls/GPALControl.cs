@@ -113,7 +113,23 @@ namespace GenerallyPositive.GPALForm
             set
             {
                 _text = value;
-                if (WindowsControl is Control ctrl && true == Alive(ctrl))
+
+                if (true == AppendsLines)
+                {
+                    // A control lines are appended to takes the text in order with them: the lines waiting are
+                    // replaced, and the next drain writes the text and then the lines appended after it
+                    lock (appendGate)
+                    {
+                        while (true == pendingLines.TryDequeue(out string _))
+                        {
+                        }
+
+                        replacePending = value ?? string.Empty;
+                    }
+
+                    DrainLines(queuedMaxLines);
+                }
+                else if (WindowsControl is Control ctrl && true == Alive(ctrl))
                 {
                     PostToUi(ctrl, () => ctrl.Text = value);
                 }
@@ -153,25 +169,53 @@ namespace GenerallyPositive.GPALForm
         /// </summary>
         internal virtual void Realized()
         {
-            // Text controls write their own field into the control when built, so lines appended earlier already show.
-            // Drop the queued copies.
-            while (true == pendingLines.TryDequeue(out string _))
-            {
-            }
+            // The form built this control from its text, so a text set before then is already on it
+            lock (appendGate)
+                replacePending = null;
+
+            // A control lines are appended to writes the lines that wait for it once it is first shown. Subscribed here,
+            // on the thread that builds the form, since a control's events are not safe to add from another thread
+            if (true == AppendsLines && WindowsControl is TextBoxBase shown)
+                shown.HandleCreated += (sender, args) => DrainLines(queuedMaxLines);
+
+            // Lines appended before the form built this control are only in the queue, so they are written now, or
+            // once the control is first shown. A rich text box draws them from its own text instead, in its override
+            if (false == pendingLines.IsEmpty)
+                DrainLines(queuedMaxLines);
         }
+
+        // True for a control lines are appended to, whose Text is set in order with them. A rich text box keeps its
+        // own text and does not use this
+        internal virtual bool AppendsLines => false;
 
         public bool IsReady => WindowsControl != null;
 
         // Line appending for all text controls; the thread marshalling and no-handle case are shared.
         private readonly ConcurrentQueue<string> pendingLines = new ConcurrentQueue<string>();
         private readonly object appendGate = new object();
-        private bool waitingForHandle = false;
+
+        // the cap the last AppendLine asked for, used when the queue is written once the control is built
+        private int queuedMaxLines = 0;
+
+        // Text set (a Clear sets it empty) and not yet on screen. The next drain writes it first, then the lines
+        // appended after it, so a drain posted earlier cannot write those lines only for the text to replace them
+        private string replacePending = null;
 
         internal void AppendLineCore(string text, int maxLines)
         {
             // Lines are queued here and written on the UI thread. This is called from the publishing thread, a worker
             // while the UI thread is blocked in Run.
             pendingLines.Enqueue(text);
+            queuedMaxLines = maxLines;
+
+            // A control not yet built or not yet shown holds its lines until it is, so the queue keeps only the
+            // lines the cap would keep
+            lock (appendGate)
+            {
+                while (0 < maxLines && maxLines < pendingLines.Count && true == pendingLines.TryDequeue(out string _))
+                {
+                }
+            }
 
             DrainLines(maxLines);
         }
@@ -184,20 +228,9 @@ namespace GenerallyPositive.GPALForm
             if (!(WindowsControl is TextBoxBase tb) || false == Alive(tb)) return;
 
             // No handle means created but not yet shown, since the disposed case is handled above. The lines
-            // stay queued and HandleCreated drains them
+            // stay queued, and the HandleCreated handler Realized added writes them
             if (false == tb.IsHandleCreated)
-            {
-                lock (appendGate)
-                {
-                    if (false == waitingForHandle)
-                    {
-                        waitingForHandle = true;
-                        tb.HandleCreated += (sender, args) => DrainLines(maxLines);
-                    }
-                }
-
                 return;
-            }
 
             MethodInvoker drain = () =>
             {
@@ -207,29 +240,53 @@ namespace GenerallyPositive.GPALForm
                 // Write the whole queue in one pass. Reading Lines or rewriting Text at the cap once per line freezes the
                 // form for minutes.
                 List<string> arrived = new List<string>();
+                string replace;
 
-                while (true == pendingLines.TryDequeue(out string line))
-                    arrived.Add(line);
+                lock (appendGate)
+                {
+                    replace = replacePending;
+                    replacePending = null;
 
-                if (0 == arrived.Count) return;
+                    while (true == pendingLines.TryDequeue(out string line))
+                        arrived.Add(line);
+                }
+
+                if (null != replace)
+                {
+                    // a placeholder on screen comes off first, so text written over it is not taken for the placeholder
+                    if (0 < replace.Length && tb is PlaceholderTextBox covered)
+                        covered.HidePlaceholder();
+
+                    tb.Text = replace;
+                }
+
+                if (0 == arrived.Count)
+                {
+                    // the text, not a placeholder the empty control now shows
+                    _text = tb is PlaceholderTextBox emptied ? emptied.RealText : tb.Text;
+                    return;
+                }
 
                 // a placeholder on screen comes off first, so the lines are not added after it
                 if (tb is PlaceholderTextBox showing)
                     showing.HidePlaceholder();
 
-                string[] held = 0 < maxLines ? tb.Lines : new string[0];
+                // the cap as it is when the drain runs, since a Text set posts a drain before any capped AppendLine
+                int cap = Math.Max(maxLines, queuedMaxLines);
 
-                if (0 < maxLines && held.Length + arrived.Count > maxLines)
+                string[] held = 0 < cap ? tb.Lines : new string[0];
+
+                if (0 < cap && held.Length + arrived.Count > cap)
                 {
                     // over the cap, so the tail of what is held plus the batch is written once
-                    List<string> keeping = new List<string>(maxLines);
+                    List<string> keeping = new List<string>(cap);
 
-                    int roomForHeld = maxLines - Math.Min(arrived.Count, maxLines);
+                    int roomForHeld = cap - Math.Min(arrived.Count, cap);
 
                     for (int each = Math.Max(0, held.Length - roomForHeld); each < held.Length; each++)
                         keeping.Add(held[each]);
 
-                    for (int each = Math.Max(0, arrived.Count - maxLines); each < arrived.Count; each++)
+                    for (int each = Math.Max(0, arrived.Count - cap); each < arrived.Count; each++)
                         keeping.Add(arrived[each]);
 
                     tb.Text = string.Join("\r\n", keeping);
@@ -238,6 +295,15 @@ namespace GenerallyPositive.GPALForm
                 {
                     if (0 < tb.TextLength) tb.AppendText("\r\n");
 
+                    // appended lines start plain in a rich text box, not with the bullet and indent of the line before
+                    if (tb is RichTextBox plain)
+                    {
+                        plain.SelectionStart = plain.TextLength;
+                        plain.SelectionLength = 0;
+                        plain.SelectionBullet = false;
+                        plain.SelectionIndent = 0;
+                    }
+
                     tb.AppendText(string.Join("\r\n", arrived));
                 }
 
@@ -245,36 +311,32 @@ namespace GenerallyPositive.GPALForm
                 tb.ScrollToCaret();
 
                 // AppendText raises no TextChanged, so the copy Text returns is brought up to date here
-                _text = tb.Text;
+                _text = tb is PlaceholderTextBox written ? written.RealText : tb.Text;
             };
             // Posted rather than invoked. A workflow started from a button holds the UI thread, so an invoke
             // from a worker would block until it finished
             PostToUi(tb, drain);
         }
 
+        // The control's own text, copied back when it changes (typing, or a drain writing lines). Only stored: setting
+        // Text would also drop the lines still waiting to be written
+        internal void TextFromControl(string text)
+        {
+            _text = text;
+        }
+
+        // Drops the lines waiting to be written, for a control about to be redrawn from text that already holds them
+        internal void DropQueuedLines()
+        {
+            while (true == pendingLines.TryDequeue(out string _))
+            {
+            }
+        }
+
+        // A Clear is the text set empty, in order with the lines appended before and after it
         internal void ClearLinesCore()
         {
-            // Empty the queue too, or queued lines arrive after the clear.
-            while (true == pendingLines.TryDequeue(out string dropped)) { }
-
-            _text = string.Empty;
-
-            if (!(WindowsControl is TextBoxBase tb) || false == Alive(tb)) return;
-
-            if (false == tb.IsHandleCreated)
-            {
-                tb.Text = string.Empty;
-                return;
-            }
-
-            MethodInvoker clear = () =>
-            {
-                if (false == Alive(tb) || false == tb.IsHandleCreated) return;
-
-                tb.Clear();
-            };
-
-            PostToUi(tb, clear);
+            Text = string.Empty;
         }
 
         internal void ScrollToEndCore()

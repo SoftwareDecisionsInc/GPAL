@@ -181,151 +181,196 @@ namespace GenerallyPositive.Browser
         /// <returns></returns>
         public IAllowBrowserActionOrAnySelector CloseTab(dynamic URLorTabId = null)
         {
-            // CloseTab picks the tab to land on itself; PreviousTab would bring the browser to the front mid-close
-            if (true == UsePuppeteer)
-            {
-                if (URLorTabId is string s)
-                    PuppeteerClient.CloseTab(s).Execute();
-                else if (URLorTabId is GPALUrl url)
-                    PuppeteerClient.CloseTab(url).Execute();
-                else if (URLorTabId is int i)
-                    PuppeteerClient.CloseTab(i).Execute();
-                else
-                    PuppeteerClient.CloseTab().Execute();
-            }
-            else if (true == UseOttoMagic)
-            {
-                string currentUrl = BrowserSettings.CurrentURL;
-
-                int currentTabId = GetActiveTabId();
-                TabTuple tabTuple = MagicHelper.CloseTab(URLorTabId);   // tabtuple is new active tab
-
-                if (true == string.IsNullOrEmpty(URLorTabId))
-                {
-                    BrowserSettings.TabIdsToURL.Remove(currentTabId);
-                    BrowserSettings.URLsToTabId.Remove(currentUrl);
-                }
-                else if (URLorTabId is int tabId)
-                {
-                    BrowserSettings.URLsToTabId.Remove(BrowserSettings.TabIdsToURL[tabId].URL);
-                    BrowserSettings.TabIdsToURL.Remove(tabId);
-                }
-                else if (URLorTabId is string url)
-                {
-                    BrowserSettings.URLsToTabId.Remove(url);
-                    BrowserSettings.TabIdsToURL.Remove(currentTabId);
-                }
-
-                UpdateActiveTab(tabTuple);
-            }
+            // a browser found gone has no tab to close, and that has been reported once
+            if (null != GoneAt)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped closing the tab: the browser is gone", this, GPALObjectType.Browser);
             else
             {
-                if (true == string.IsNullOrWhiteSpace(URLorTabId))
+                // OttoMagic's browser closing with its last tab cannot answer the close; its process exiting says so
+                bool closedWithBrowser = false;
+
+                // CloseTab picks the tab to land on itself; PreviousTab would bring the browser to the front mid-close
+                if (true == UsePuppeteer)
                 {
-                    ResolveGhostTabHandle();   // ensure Edge's phantom tab is known before we pick a tab to land on
+                    if (URLorTabId is string s)
+                        PuppeteerClient.CloseTab(s).Execute();
+                    else if (URLorTabId is GPALUrl url)
+                        PuppeteerClient.CloseTab(url).Execute();
+                    else if (URLorTabId is int i)
+                        PuppeteerClient.CloseTab(i).Execute();
+                    else
+                        PuppeteerClient.CloseTab().Execute();
+                }
+                else if (true == UseOttoMagic)
+                {
+                    string currentUrl = BrowserSettings.CurrentURL;
 
-                    // Pick the next tab BEFORE closing, while the handle list still has this tab.
-                    string tabClosing = null;
-                    string landOn = null;
+                    int currentTabId = GetActiveTabId();
+                    TabTuple tabTuple = MagicHelper.CloseTab(URLorTabId);   // tabtuple is new active tab
+                    closedWithBrowser = null == tabTuple && true == BrowserSettings.Process?.WaitForExit(5000);
 
-                    try
+                    // GPALRestAPI answers 503 once the browser has dropped its connection and exits after it, so
+                    // nothing can answer again; a browser still running is out of reach
+                    if (false == closedWithBrowser && null == tabTuple && 503 == MagicHelper.Client.StatusCode)
+                        MarkGone("OttoMagic lost its connection to the browser");
+
+                    if (true == string.IsNullOrEmpty(URLorTabId))
                     {
-                        var before = BrowserDriver.WindowHandles;
-                        tabClosing = BrowserDriver.CurrentWindowHandle;
-
-                        // the tab to the left of the one closing, skipping Edge's ghost, else anything that is not us
-                        int closingIdx = before.IndexOf(tabClosing);
-                        for (int idx = closingIdx - 1; 0 <= idx && null == landOn; idx--)
-                            if (before[idx] != GhostTabHandle)
-                                landOn = before[idx];
-
-                        if (null == landOn)
-                            landOn = before.FirstOrDefault(h => h != tabClosing && h != GhostTabHandle);
+                        BrowserSettings.TabIdsToURL.Remove(currentTabId);
+                        BrowserSettings.URLsToTabId.Remove(currentUrl);
                     }
-                    catch (Exception exRead)
+                    else if (URLorTabId is int tabId)
                     {
-                        GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"CloseTab: could not read the tab list before closing, will fall back to whatever the driver leaves us on.", this, GPALObjectType.Browser, exRead);
+                        BrowserSettings.URLsToTabId.Remove(BrowserSettings.TabIdsToURL[tabId].URL);
+                        BrowserSettings.TabIdsToURL.Remove(tabId);
+                    }
+                    else if (URLorTabId is string url)
+                    {
+                        BrowserSettings.URLsToTabId.Remove(url);
+                        BrowserSettings.TabIdsToURL.Remove(currentTabId);
                     }
 
-                    // guarded: EdgeDriver can hang here for its 20 s command timeout and throw; the tab is closing
-                    // either way, so the workflow goes on.
-                    try { BrowserSettings.BrowserDriver.Close(); }  // close current tab
-                    catch (Exception exClose) { GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"CloseTab: driver failed to close the current tab, continuing.", this, GPALObjectType.Browser, exClose); }
+                    // a browser that closed, or is out of reach, has no active tab to take
+                    if (false == closedWithBrowser && null == GoneAt)
+                        UpdateActiveTab(tabTuple);
+                }
+                else
+                {
+                    if (true == string.IsNullOrWhiteSpace(URLorTabId))
+                    {
+                        ResolveGhostTabHandle();   // ensure Edge's phantom tab is known before we pick a tab to land on
 
-                    // closing the last tab leaves nothing to land on, which is a legitimate end of the workflow
-                    if (false == string.IsNullOrEmpty(landOn))
+                        // Pick the next tab BEFORE closing, while the handle list still has this tab.
+                        string tabClosing = null;
+                        string landOn = null;
+
                         try
                         {
-                            BrowserDriver.SwitchTo().Window(landOn);
-                            CurrentTabIdx = BrowserDriver.WindowHandles.IndexOf(landOn);   // re-seat against the list we actually have now
+                            var before = BrowserDriver.WindowHandles;
+                            tabClosing = BrowserDriver.CurrentWindowHandle;
 
+                            // the tab to the left of the one closing, skipping Edge's ghost, else anything that is not us
+                            int closingIdx = before.IndexOf(tabClosing);
+                            for (int idx = closingIdx - 1; 0 <= idx && null == landOn; idx--)
+                                if (before[idx] != GhostTabHandle)
+                                    landOn = before[idx];
+
+                            if (null == landOn)
+                                landOn = before.FirstOrDefault(h => h != tabClosing && h != GhostTabHandle);
                         }
-                        catch (Exception exSwitch)
+                        catch (Exception exRead)
                         {
-                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"CloseTab: could not switch to tab [{landOn}] after closing.", this, GPALObjectType.Browser, exSwitch);
+                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"CloseTab: could not read the tab list before closing, will fall back to whatever the driver leaves us on.", this, GPALObjectType.Browser, exRead);
                         }
-                }
-                else    // close a tab with a particular url (we don't use handles on selenium side)
-                {
-                    // Save the current tab to return to; FindTab switches through tabs to read their urls.
-                    string staying = BrowserDriver.CurrentWindowHandle;
-                    var handle = BrowserHelper.FindTab(BrowserSettings, URLorTabId);
 
-                    // no tab is sitting on that url any more, which happens whenever the tab has navigated on, a
-                    // download being the obvious case. Selenium answers a null handle with "'handle' must be a
-                    // string" and takes the workflow down, so say what happened instead
-                    if (true == string.IsNullOrEmpty(handle))
-                        GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"CloseTab: no tab is on [{URLorTabId}], nothing closed. Call .CloseTab() with no url to close the current tab.", this, GPALObjectType.Browser);
-                    else
-                    {
-                        BrowserSettings.BrowserDriver.SwitchTo().Window(handle);
+                        // guarded: EdgeDriver can hang here for its 20 s command timeout and throw; the tab is closing
+                        // either way, so the workflow goes on.
+                        try { BrowserSettings.BrowserDriver.Close(); }  // close current tab
+                        catch (Exception exClose) { GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"CloseTab: driver failed to close the current tab, continuing.", this, GPALObjectType.Browser, exClose); }
 
-                        // guarded for the same reason as the no-url case above
-                        try { BrowserSettings.BrowserDriver.Close(); }
-                        catch (Exception exClose) { GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"CloseTab: driver failed to close tab [{URLorTabId}], continuing.", this, GPALObjectType.Browser, exClose); }
-
-                        // go back to where the workflow was. Closing the tab we were on ourselves leaves nothing to
-                        // go back to, so take the last one open, and closing the only tab leaves nothing at all
-                        var after = BrowserDriver.WindowHandles;
-                        string landOn = true == after.Contains(staying) ? staying : after.LastOrDefault(h => h != GhostTabHandle);
-
+                        // closing the last tab leaves nothing to land on, which is a legitimate end of the workflow
                         if (false == string.IsNullOrEmpty(landOn))
-                        {
-                            BrowserDriver.SwitchTo().Window(landOn);
-                            CurrentTabIdx = after.IndexOf(landOn);
+                            try
+                            {
+                                BrowserDriver.SwitchTo().Window(landOn);
+                                CurrentTabIdx = BrowserDriver.WindowHandles.IndexOf(landOn);   // re-seat against the list we actually have now
 
+                            }
+                            catch (Exception exSwitch)
+                            {
+                                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"CloseTab: could not switch to tab [{landOn}] after closing.", this, GPALObjectType.Browser, exSwitch);
+                            }
+                    }
+                    else    // close a tab with a particular url (we don't use handles on selenium side)
+                    {
+                        // Save the current tab to return to; FindTab switches through tabs to read their urls.
+                        string staying = BrowserDriver.CurrentWindowHandle;
+                        var handle = BrowserHelper.FindTab(BrowserSettings, URLorTabId);
+
+                        // no tab is sitting on that url any more, which happens whenever the tab has navigated on, a
+                        // download being the obvious case. Selenium answers a null handle with "'handle' must be a
+                        // string" and takes the workflow down, so say what happened instead
+                        if (true == string.IsNullOrEmpty(handle))
+                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"CloseTab: no tab is on [{URLorTabId}], nothing closed. Call .CloseTab() with no url to close the current tab.", this, GPALObjectType.Browser);
+                        else
+                        {
+                            BrowserSettings.BrowserDriver.SwitchTo().Window(handle);
+
+                            // guarded for the same reason as the no-url case above
+                            try { BrowserSettings.BrowserDriver.Close(); }
+                            catch (Exception exClose) { GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"CloseTab: driver failed to close tab [{URLorTabId}], continuing.", this, GPALObjectType.Browser, exClose); }
+
+                            // go back to where the workflow was. Closing the tab we were on ourselves leaves nothing to
+                            // go back to, so take the last one open, and closing the only tab leaves nothing at all
+                            var after = BrowserDriver.WindowHandles;
+                            string landOn = true == after.Contains(staying) ? staying : after.LastOrDefault(h => h != GhostTabHandle);
+
+                            if (false == string.IsNullOrEmpty(landOn))
+                            {
+                                BrowserDriver.SwitchTo().Window(landOn);
+                                CurrentTabIdx = after.IndexOf(landOn);
+
+                            }
                         }
                     }
                 }
-            }
 
-            // Any tabs left? Ask the browser; tabsWeOpened misses tabs a page opened or closed. Firefox reports 1 (an
-            // about:blank tab); Chrome and Edge report 0 or have ended the session.
-            int tabsLeft = 0;
+                // Any tabs left? Ask the browser; tabsWeOpened misses tabs a page opened or closed. Firefox reports 1 (an
+                // about:blank tab); Chrome and Edge report 0 or have ended the session. A browser whose process has
+                // already exited has none, and Puppeteer's own tab list says so without asking a browser that is
+                // shutting down. Null is a count that could not be read.
+                int? tabsLeft = null;
 
-            try
-            {
-                tabsLeft = RealTabCount();
-
-                if (0 < tabsLeft)
+                // a browser out of reach has no tabs to count, and that has been reported once
+                if (null == GoneAt)
                 {
-                    GetSetCurrentUrl();
-                    SetTabGPALUrl();
+                    try
+                    {
+                        if (true == closedWithBrowser || true == BrowserSettings.Process?.HasExited)
+                            tabsLeft = 0;
+                        else if (true == UsePuppeteer && true == BrowserSettings.HasPuppeteerCommunicator && false == PuppeteerCommunicator.HasTabs)
+                            tabsLeft = 0;
+                        else
+                            tabsLeft = RealTabCount();
+
+                        // OttoMagic's count also reads 0 when the extension could not say; a browser that closed with its
+                        // last tab exits, so its 0 holds only once its process has
+                        if (true == UseOttoMagic && 0 == tabsLeft && false == (true == BrowserSettings.Process?.WaitForExit(5000)))
+                            tabsLeft = null;
+
+                        if (0 < tabsLeft)
+                        {
+                            GetSetCurrentUrl();
+                            SetTabGPALUrl();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        // a browser that stopped answering because it exited has no tabs; one still running is left as it is
+                        if (true == BrowserSettings.Process?.HasExited)
+                            tabsLeft = 0;
+                        else
+                            GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Browser stopped answering after closing the tab.", this, GPALObjectType.Browser, ex);
+                    }
                 }
+
+                // the browser closed with its last tab, so the steps after this are skipped at once, as for any browser found
+                // gone, instead of each one waiting on a browser that is not there
+                if (0 == tabsLeft)
+                {
+                    GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Closed the last tab, the browser closed with it. Any steps after this are skipped.", this, GPALObjectType.Browser);
+                    GoneAt = DateTime.Now;
+                    BrowserHelper.KillAllRunningProcesses(this);
+                }
+                else if (null != tabsLeft)
+                    GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Closed the tab, [{tabsLeft}] left, now on [{UrlHelper.ForMessage(BrowserSettings.CurrentURL)}].", this, GPALObjectType.Browser);
+                else if (null == GoneAt)    // a browser out of reach has said why already
+                    GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Closed the tab.", this, GPALObjectType.Browser);
+
+                tabsWeOpened--;
+
+                //CheckPersistentSelectors();
             }
-            catch (Exception ex)
-            {
-                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Browser stopped answering after closing the tab.", this, GPALObjectType.Browser, ex);
-            }
-
-            if (0 == tabsLeft)
-                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Closed the last tab, the browser closed with it.", this, GPALObjectType.Browser);
-            else
-                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Closed the tab, [{tabsLeft}] left, now on [{UrlHelper.ForMessage(BrowserSettings.CurrentURL)}].", this, GPALObjectType.Browser);
-
-            tabsWeOpened--;
-
-            //CheckPersistentSelectors();
 
             return this;
         }
@@ -441,45 +486,51 @@ namespace GenerallyPositive.Browser
         {
             get
             {
-                // each engine switches tabs itself; Selenium switches through the driver, so it knows which tab is current
-                if (true == UseOttoMagic)
-                {
-                    TabTuple tabTuple = MagicHelper.NextTab();
-                    UpdateActiveTab(tabTuple);
-                }
-                else if (true == UsePuppeteer)
-                {
-                    PuppeteerClient.NextTab().Execute();
-                }
+                // a browser found gone has no tabs to switch to, and that has been reported once
+                if (null != GoneAt)
+                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped switching tabs: the browser is gone", this, GPALObjectType.Browser);
                 else
                 {
-                    ResolveGhostTabHandle();   // Edge injects a phantom NTP handle; identify it so we never land on it
+                    // each engine switches tabs itself; Selenium switches through the driver, so it knows which tab is current
+                    if (true == UseOttoMagic)
+                    {
+                        TabTuple tabTuple = MagicHelper.NextTab();
+                        UpdateActiveTab(tabTuple);
+                    }
+                    else if (true == UsePuppeteer)
+                    {
+                        PuppeteerClient.NextTab().Execute();
+                    }
+                    else
+                    {
+                        ResolveGhostTabHandle();   // Edge injects a phantom NTP handle; identify it so we never land on it
 
-                    var handles = BrowserDriver.WindowHandles;
-                    string current = BrowserDriver.CurrentWindowHandle;
+                        var handles = BrowserDriver.WindowHandles;
+                        string current = BrowserDriver.CurrentWindowHandle;
 
-                    // Cycle the current window's tabs. Get the current tab from the driver each time; a saved index
-                    // breaks when tabs open or close.
-                    List<string> siblings = TabsInThisWindow(handles, current);
+                        // Cycle the current window's tabs. Get the current tab from the driver each time; a saved index
+                        // breaks when tabs open or close.
+                        List<string> siblings = TabsInThisWindow(handles, current);
 
-                    int idx = siblings.IndexOf(current);
-                    if (0 > idx) idx = 0;
+                        int idx = siblings.IndexOf(current);
+                        if (0 > idx) idx = 0;
 
-                    idx = (idx + 1) % siblings.Count;
+                        idx = (idx + 1) % siblings.Count;
 
-                    CurrentTabIdx = handles.IndexOf(siblings[idx]);   // reported to the workflow, never read back as our position
+                        CurrentTabIdx = handles.IndexOf(siblings[idx]);   // reported to the workflow, never read back as our position
 
-                    BrowserDriver.SwitchTo().Window(siblings[idx]);
-                    if (BrowserDriver.CurrentWindowHandle != siblings[idx])
                         BrowserDriver.SwitchTo().Window(siblings[idx]);
+                        if (BrowserDriver.CurrentWindowHandle != siblings[idx])
+                            BrowserDriver.SwitchTo().Window(siblings[idx]);
 
+                    }
+
+                    Thread.Sleep(50);
+                    //BrowserHelper.CheckDocumentReady(this, true);   // check document.ready
+
+                    GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Switched to the next tab, [{UrlHelper.ForMessage(GetSetCurrentUrl())}].", this, GPALObjectType.Browser);
+                    SetTabGPALUrl();
                 }
-
-                Thread.Sleep(50);
-                //BrowserHelper.CheckDocumentReady(this, true);   // check document.ready
-
-                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Switched to the next tab, [{UrlHelper.ForMessage(GetSetCurrentUrl())}].", this, GPALObjectType.Browser);
-                SetTabGPALUrl();
 
                 return this;
             }
@@ -518,43 +569,49 @@ namespace GenerallyPositive.Browser
         {
             get
             {
-                // each engine switches tabs itself; Selenium switches through the driver, so it knows which tab is current
-                if (true == UseOttoMagic)
-                {
-                    UpdateActiveTab(MagicHelper.PreviousTab());
-                }
-                else if (true == UsePuppeteer)
-                {
-                    PuppeteerClient.PreviousTab().Execute();
-                }
+                // a browser found gone has no tabs to switch to, and that has been reported once
+                if (null != GoneAt)
+                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped switching tabs: the browser is gone", this, GPALObjectType.Browser);
                 else
                 {
-                    ResolveGhostTabHandle();   // Edge injects a phantom NTP handle; identify it so we never land on it
+                    // each engine switches tabs itself; Selenium switches through the driver, so it knows which tab is current
+                    if (true == UseOttoMagic)
+                    {
+                        UpdateActiveTab(MagicHelper.PreviousTab());
+                    }
+                    else if (true == UsePuppeteer)
+                    {
+                        PuppeteerClient.PreviousTab().Execute();
+                    }
+                    else
+                    {
+                        ResolveGhostTabHandle();   // Edge injects a phantom NTP handle; identify it so we never land on it
 
-                    var handles = BrowserDriver.WindowHandles;
-                    string current = BrowserDriver.CurrentWindowHandle;
+                        var handles = BrowserDriver.WindowHandles;
+                        string current = BrowserDriver.CurrentWindowHandle;
 
-                    // same as NextTab: the tabs of this window only, and the driver is asked where we are
-                    List<string> siblings = TabsInThisWindow(handles, current);
+                        // same as NextTab: the tabs of this window only, and the driver is asked where we are
+                        List<string> siblings = TabsInThisWindow(handles, current);
 
-                    int idx = siblings.IndexOf(current);
-                    if (0 > idx) idx = 0;
+                        int idx = siblings.IndexOf(current);
+                        if (0 > idx) idx = 0;
 
-                    // (i - 1 + n) % n - add the raw count before the modulo so a -1 wrap stays positive
-                    idx = (idx - 1 + siblings.Count) % siblings.Count;
+                        // (i - 1 + n) % n - add the raw count before the modulo so a -1 wrap stays positive
+                        idx = (idx - 1 + siblings.Count) % siblings.Count;
 
-                    CurrentTabIdx = handles.IndexOf(siblings[idx]);   // reported to the workflow, never read back as our position
+                        CurrentTabIdx = handles.IndexOf(siblings[idx]);   // reported to the workflow, never read back as our position
 
-                    BrowserDriver.SwitchTo().Window(siblings[idx]);
-                    if (BrowserDriver.CurrentWindowHandle != siblings[idx])
                         BrowserDriver.SwitchTo().Window(siblings[idx]);
+                        if (BrowserDriver.CurrentWindowHandle != siblings[idx])
+                            BrowserDriver.SwitchTo().Window(siblings[idx]);
 
+                    }
+
+                    //BrowserHelper.CheckDocumentReady(this, true);   // check idle
+
+                    GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Switched to the previous tab, [{UrlHelper.ForMessage(GetSetCurrentUrl())}].", this, GPALObjectType.Browser);
+                    SetTabGPALUrl();
                 }
-
-                //BrowserHelper.CheckDocumentReady(this, true);   // check idle
-
-                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Switched to the previous tab, [{UrlHelper.ForMessage(GetSetCurrentUrl())}].", this, GPALObjectType.Browser);
-                SetTabGPALUrl();
 
                 return this;
             }
@@ -572,44 +629,50 @@ namespace GenerallyPositive.Browser
         /// <returns></returns>
         public IAllowBrowserActionOrAnySelector GoToTab(dynamic URLorTabTuple = null)
         {
-            if (true == UseOttoMagic)
-            {
-                TabTuple gotoTabTuple = MagicHelper.GotoTab(URLorTabTuple);
-                if (URLorTabTuple is TabTuple)
-                    UpdateActiveTab(URLorTabTuple);
-                else
-                    UpdateActiveTab(gotoTabTuple);
-            }
-            else if (true == UsePuppeteer)
-            {
-                if (URLorTabTuple is GPALUrl url)
-                    PuppeteerClient.GoToTab(url.Url).Execute();
-                else if (URLorTabTuple is int tabId)
-                    PuppeteerClient.GoToTab(tabId).Execute();
-            }
+            // a browser found gone has no tab to go to, and that has been reported once
+            if (null != GoneAt)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped going to the tab: the browser is gone", this, GPALObjectType.Browser);
             else
             {
-                foreach (var handle in this.BrowserDriver.WindowHandles)
+                if (true == UseOttoMagic)
                 {
-                    string currentUrl = this.BrowserDriver.SwitchTo().Window(handle).Url;
-                    if (currentUrl == URLorTabTuple)
-                    {
-                        this.BrowserDriver.SwitchTo().Window(handle);
-                        BrowserSettings.CurrentURL = URLorTabTuple;
-
-                        var handles = BrowserDriver.WindowHandles.ToList();
-                        string currentHandle = BrowserDriver.CurrentWindowHandle;
-
-                        CurrentTabIdx = handles.IndexOf(currentHandle);
-
-                        SetTabGPALUrl();
-                        return this;
-                    }
+                    TabTuple gotoTabTuple = MagicHelper.GotoTab(URLorTabTuple);
+                    if (URLorTabTuple is TabTuple)
+                        UpdateActiveTab(URLorTabTuple);
+                    else
+                        UpdateActiveTab(gotoTabTuple);
                 }
-                GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"Failed to detect tab with URL [{URLorTabTuple}]", this, GPALObjectType.Browser);
-            }
+                else if (true == UsePuppeteer)
+                {
+                    if (URLorTabTuple is GPALUrl url)
+                        PuppeteerClient.GoToTab(url.Url).Execute();
+                    else if (URLorTabTuple is int tabId)
+                        PuppeteerClient.GoToTab(tabId).Execute();
+                }
+                else
+                {
+                    foreach (var handle in this.BrowserDriver.WindowHandles)
+                    {
+                        string currentUrl = this.BrowserDriver.SwitchTo().Window(handle).Url;
+                        if (currentUrl == URLorTabTuple)
+                        {
+                            this.BrowserDriver.SwitchTo().Window(handle);
+                            BrowserSettings.CurrentURL = URLorTabTuple;
 
-            SetTabGPALUrl();
+                            var handles = BrowserDriver.WindowHandles.ToList();
+                            string currentHandle = BrowserDriver.CurrentWindowHandle;
+
+                            CurrentTabIdx = handles.IndexOf(currentHandle);
+
+                            SetTabGPALUrl();
+                            return this;
+                        }
+                    }
+                    GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"Failed to detect tab with URL [{URLorTabTuple}]", this, GPALObjectType.Browser);
+                }
+
+                SetTabGPALUrl();
+            }
             return this;
         }
 
@@ -720,9 +783,8 @@ namespace GenerallyPositive.Browser
         }
 
         /// <summary>
-        /// The browser's own open tab count, unlike <see cref="tabsWeOpened"/>, which
-        /// <see cref="ResolveGhostTabHandle"/> needs to find Edge's phantom tab.<br/>
-        /// Use only as a before/after pair; tabs GPAL did not open appear in both and cancel out.
+        /// The browser's own open tab count, unlike <see cref="tabsWeOpened"/>; it includes tabs a page opened.
+        /// CloseTab reports it. Whether one particular tab is still open is <see cref="TabStillOpen"/>.
         /// </summary>
         /// <returns>The number of tabs open, zero if the engine could not say</returns>
         internal int RealTabCount()
@@ -738,6 +800,34 @@ namespace GenerallyPositive.Browser
                 realCount = BrowserDriver.WindowHandles.Count;
 
             return realCount;
+        }
+
+        /// <summary>
+        /// True when the tab the last navigation opened closed itself, as a browser does when the tab's first
+        /// navigation is a download. False after a navigation that opened no tab.
+        /// </summary>
+        internal bool NewTabClosedItself { get; private set; }
+
+        /// <summary>
+        /// Whether a tab is still open, asked of the browser by the tab's own id, so tabs opened or closed by a page
+        /// meanwhile do not change the answer.
+        /// </summary>
+        /// <param name="tabId">The tab's id as its engine gives it: OttoMagic's tab id, Puppeteer's target id,
+        /// Selenium's window handle</param>
+        /// <returns>True when the browser still has the tab</returns>
+        internal bool TabStillOpen(string tabId)
+        {
+            bool open;
+
+            if (true == UseOttoMagic)
+                open = true == int.TryParse(tabId, out int ottoTabId) && true == MagicHelper.TabExists(ottoTabId);
+            else if (true == UsePuppeteer)
+                open = PuppeteerCommunicator.TabExists(tabId).GetAwaiter().GetResult();
+            else
+                // WindowHandles works after the current tab has closed (CurrentWindowHandle does not).
+                open = BrowserDriver.WindowHandles.Contains(tabId);
+
+            return open;
         }
         private int GetActiveTabId()
         {
@@ -875,19 +965,17 @@ namespace GenerallyPositive.Browser
             {
                 inClose = true;
 
-                // InAction launches a browser that is not running yet, so it runs only for one that was started or
-                // reached. Closing one whose launch failed must not launch it again.
-                if (true == HasBrowser)
-                    InAction(false, false);
-
-                tabsWeOpened = CurrentTabIdx = 0;
-                BrowserLaunched = null;
-
-                // The cleanup below fails if the browser has no page left (last tab closed, or a crash). Catch and log it
-                // so Close still ends the browser; a Chromium browser with extensions would otherwise keep running
-                // windowless and lock the profile.
+                // The cleanup below fails if the browser has no page left (last tab closed, or a crash), or if its launch
+                // failed part way. Catch and log it so Close still ends the browser, and the launch's own error is not
+                // replaced; a Chromium browser with extensions would otherwise keep running windowless and lock the
+                // profile.
                 try
                 {
+                    // InAction launches a browser that is not running yet, so it runs only for one that was started or
+                    // reached. Closing one whose launch failed must not launch it again.
+                    if (true == HasBrowser)
+                        InAction(false, false);
+
                     // Scripts registered through the extension live in the profile, not the browser, and persist after
                     // it closes. The next browser on that profile would run them, so they are removed here
                     if (true == UseOttoMagic && true == _scriptsRegistered)
@@ -907,12 +995,16 @@ namespace GenerallyPositive.Browser
                     GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"[{BrowserSettings.BrowserType}] could not be tidied up before closing, so it is closed as it is", this, GPALObjectType.Browser, ex);
                 }
 
+                tabsWeOpened = CurrentTabIdx = 0;
+                BrowserLaunched = null;
+
                 // Close ends the browser, whether GPAL launched it or attached to it; Release is what leaves it
                 // running. A GPALRestAPI browser whose process is not found here, such as one on another machine, is
                 // ended by closing all its windows. Every other browser is ended through its process.
                 if (true == BrowserSettings.AttachedRestApi && null == BrowserSettings.Process)
                 {
-                    if (false == browserEnded)
+                    // a browser found gone has nothing left to close
+                    if (false == browserEnded && null == GoneAt)
                         MagicHelper.CloseBrowser();
                 }
                 else
@@ -921,7 +1013,10 @@ namespace GenerallyPositive.Browser
                     // Puppeteer connection, so mark the connection closed after it returns.
                     BrowserHelper.KillAllRunningProcesses(this);
 
-                    if (true == UsePuppeteer)
+                    // Only a connection that exists is marked closed. Asking for one here makes it, and for a browser
+                    // whose launch failed that connects to a port nothing listens on and throws in place of the
+                    // launch's own error
+                    if (true == BrowserSettings.HasPuppeteerCommunicator)
                     {
                         BrowserSettings.PuppeteerCommunicator._isRunning = false;
                         BrowserSettings.PuppeteerCommunicator.Closed = true;
@@ -1124,103 +1219,109 @@ namespace GenerallyPositive.Browser
         {
             InAction(false);
 
-            // the new window is the page a storage action with no For runs on, with this GPALUrl's definitions
-            BrowserSettings.CurrentGPALUrl = URL;
-
-            string urlString = MagicHelper.GetFullUrl(URL?.Url, this, out _areRobotsAllowed);
-
-            if (false == AreRobotsAllowed && true == BrowserSettings.ObeyRobotsTxt)
+            // a browser found gone has nothing to do this in, and that has been reported once
+            if (null != GoneAt)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped opening a window: the browser is gone", this, GPALObjectType.Browser);
+            else
             {
-                GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"Visiting [{URL?.Url}] is disallowed by robots.txt and your request to honor it. Not going to URL. Workflow will fail.", this, GPALObjectType.Browser);
-                URL.ForUrl("https://google.com");
-            }
+                // the new window is the page a storage action with no For runs on, with this GPALUrl's definitions
+                BrowserSettings.CurrentGPALUrl = URL;
 
-            if (UseOttoMagic)
-            {
-                WindowTuple window = MagicHelper.OpenWindow(urlString);
+                string urlString = MagicHelper.GetFullUrl(URL?.Url, this, out _areRobotsAllowed);
 
-                // Deactivate all others
-                foreach (var key in BrowserSettings.WindowIdsToURL.Keys.ToList())
+                if (false == AreRobotsAllowed && true == BrowserSettings.ObeyRobotsTxt)
                 {
-                    BrowserSettings.WindowIdsToURL[key].ActiveWindow = false;
+                    GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"Visiting [{URL?.Url}] is disallowed by robots.txt and your request to honor it. Not going to URL. Workflow will fail.", this, GPALObjectType.Browser);
+                    URL.ForUrl("https://google.com");
                 }
 
-                // Add or update the new one
-                BrowserSettings.WindowIdsToURL[window.WindowId] = new WindowInfo
+                if (UseOttoMagic)
                 {
-                    URL = window.Url,
-                    ActiveWindow = true
-                };
+                    WindowTuple window = MagicHelper.OpenWindow(urlString);
 
-                BrowserSettings.CurrentURL = window.Url ?? urlString;
-                MarkWindowTab(window);
-            }
-            else if (UsePuppeteer)
-            {
-                PuppeteerClient.OpenWindow(urlString).Execute();
-                BrowserSettings.CurrentURL = urlString;
-            }
-            else // Selenium
-            {
-                string originalHandle = BrowserDriver.CurrentWindowHandle;
+                    // Deactivate all others
+                    foreach (var key in BrowserSettings.WindowIdsToURL.Keys.ToList())
+                    {
+                        BrowserSettings.WindowIdsToURL[key].ActiveWindow = false;
+                    }
 
-                // The window the browser opened with is listed too, so CloseWindow can find it by its url
-                if (false == BrowserSettings.WindowIdsToURL.ContainsKey(originalHandle))
-                    BrowserSettings.WindowIdsToURL[originalHandle] = new WindowInfo { URL = BrowserDriver.Url, ActiveWindow = false };
+                    // Add or update the new one
+                    BrowserSettings.WindowIdsToURL[window.WindowId] = new WindowInfo
+                    {
+                        URL = window.Url,
+                        ActiveWindow = true
+                    };
 
-                // This creates a new top-level window and switches to it automatically
-                BrowserDriver.SwitchTo().NewWindow(WindowType.Window);
-
-                string newHandle = BrowserDriver.CurrentWindowHandle;
-
-                tabWindows[newHandle] = newHandle;   // a window is its own window, and the first tab in it
-
-                // Navigate to the desired URL
-                BrowserHelper.SeleniumGoToUrl(urlString, BrowserSettings);
-
-                // mark the new window active
-                foreach (var key in BrowserSettings.WindowIdsToURL.Keys.ToList())
+                    BrowserSettings.CurrentURL = window.Url ?? urlString;
+                    MarkWindowTab(window);
+                }
+                else if (UsePuppeteer)
                 {
-                    BrowserSettings.WindowIdsToURL[key].ActiveWindow = false;
+                    PuppeteerClient.OpenWindow(urlString).Execute();
+                    BrowserSettings.CurrentURL = urlString;
+                }
+                else // Selenium
+                {
+                    string originalHandle = BrowserDriver.CurrentWindowHandle;
+
+                    // The window the browser opened with is listed too, so CloseWindow can find it by its url
+                    if (false == BrowserSettings.WindowIdsToURL.ContainsKey(originalHandle))
+                        BrowserSettings.WindowIdsToURL[originalHandle] = new WindowInfo { URL = BrowserDriver.Url, ActiveWindow = false };
+
+                    // This creates a new top-level window and switches to it automatically
+                    BrowserDriver.SwitchTo().NewWindow(WindowType.Window);
+
+                    string newHandle = BrowserDriver.CurrentWindowHandle;
+
+                    tabWindows[newHandle] = newHandle;   // a window is its own window, and the first tab in it
+
+                    // Navigate to the desired URL
+                    BrowserHelper.SeleniumGoToUrl(urlString, BrowserSettings);
+
+                    // mark the new window active
+                    foreach (var key in BrowserSettings.WindowIdsToURL.Keys.ToList())
+                    {
+                        BrowserSettings.WindowIdsToURL[key].ActiveWindow = false;
+                    }
+
+                    BrowserSettings.WindowIdsToURL[newHandle] = new WindowInfo
+                    {
+                        URL = urlString,
+                        ActiveWindow = true
+                    };
+
+                    BrowserSettings.CurrentURL = BrowserDriver.Url;
                 }
 
-                BrowserSettings.WindowIdsToURL[newHandle] = new WindowInfo
-                {
-                    URL = urlString,
-                    ActiveWindow = true
-                };
+                URL = GetSetCurrentUrl();
 
-                BrowserSettings.CurrentURL = BrowserDriver.Url;
+                // RespectRobotMetaTags is tested first, so the meta tags are read only when asked for
+                if (true == BrowserSettings.RespectRobotMetaTags && false == UrlHelper.CheckRobotMetaTags(URL, this))
+                {
+                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Visiting [{BrowserSettings.CurrentURL}] is disallowed by robot meta tags and your request to honor them..");
+                    URL.ForUrl("https://google.com");
+
+                    if (true == UseOttoMagic)
+                    {
+                        TabTuple tabTuple = MagicHelper.GoTo(URL);
+                        UpdateActiveTab(tabTuple);
+                    }
+                    else if (true == UsePuppeteer)
+                    {
+                        PuppeteerClient.SwitchToDefaultContent().Execute();
+                        PuppeteerClient.GoTo(URL).Execute();
+                    }
+                    else
+                    {
+                        BrowserDriver.SwitchTo().DefaultContent();
+                        BrowserHelper.SeleniumGoToUrl(URL, BrowserSettings);
+                    }
+                }
+
+                // the new window keeps the GPALUrl the workflow gave, with its storage definitions, not one made from the
+                // url read back
+                RecordTabGPALUrl();
             }
-
-            URL = GetSetCurrentUrl();
-
-            // RespectRobotMetaTags is tested first, so the meta tags are read only when asked for
-            if (true == BrowserSettings.RespectRobotMetaTags && false == UrlHelper.CheckRobotMetaTags(URL, this))
-            {
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Visiting [{BrowserSettings.CurrentURL}] is disallowed by robot meta tags and your request to honor them..");
-                URL.ForUrl("https://google.com");
-
-                if (true == UseOttoMagic)
-                {
-                    TabTuple tabTuple = MagicHelper.GoTo(URL);
-                    UpdateActiveTab(tabTuple);
-                }
-                else if (true == UsePuppeteer)
-                {
-                    PuppeteerClient.SwitchToDefaultContent().Execute();
-                    PuppeteerClient.GoTo(URL).Execute();
-                }
-                else
-                {
-                    BrowserDriver.SwitchTo().DefaultContent();
-                    BrowserHelper.SeleniumGoToUrl(URL, BrowserSettings);
-                }
-            }
-
-            // the new window keeps the GPALUrl the workflow gave, with its storage definitions, not one made from the
-            // url read back
-            RecordTabGPALUrl();
 
             return this;
         }
@@ -1308,112 +1409,118 @@ namespace GenerallyPositive.Browser
         public IAllowBrowserActionOrAnySelector GoToWindow(dynamic urlOrId)
         {
             InAction(false);
-            if (true == UseOttoMagic)
+            // a browser found gone has nothing to do this in, and that has been reported once
+            if (null != GoneAt)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped going to the window: the browser is gone", this, GPALObjectType.Browser);
+            else
             {
-                string windowId = null;
-                WindowTuple window = null;
-
-                // a GPALUrl goes by its url, so the extension makes the tab holding it active, as Puppeteer and
-                // Selenium do; a window found by id would show whatever tab it was on
-                if (urlOrId is string urlStr)
-                    windowId = BrowserSettings.WindowIdsToURL.FirstOrDefault(x => x.Value.URL.Contains(urlStr) || urlStr.Contains(x.Value.URL)).Key;
-
-                if (true == string.IsNullOrEmpty(windowId))
-                    window = MagicHelper.GoToWindow(urlOrId);
-                else
-                    window = MagicHelper.GoToWindow(windowId);
-
-                // the extension answers NOTOK, read as no window, when no tab holds the url
-                if (null == window)
-                    GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"Failed to detect window with URL/ID [{urlOrId}]", this, GPALObjectType.Browser);
-                else
+                if (true == UseOttoMagic)
                 {
-                    foreach (var key in BrowserSettings.WindowIdsToURL.Keys)
-                        BrowserSettings.WindowIdsToURL[key].ActiveWindow = false;
+                    string windowId = null;
+                    WindowTuple window = null;
 
-                    if (false == BrowserSettings.WindowIdsToURL.ContainsKey(window.WindowId))
-                        BrowserSettings.WindowIdsToURL[window.WindowId] = new WindowInfo { URL = window.Url, ActiveWindow = true };
+                    // a GPALUrl goes by its url, so the extension makes the tab holding it active, as Puppeteer and
+                    // Selenium do; a window found by id would show whatever tab it was on
+                    if (urlOrId is string urlStr)
+                        windowId = BrowserSettings.WindowIdsToURL.FirstOrDefault(x => x.Value.URL.Contains(urlStr) || urlStr.Contains(x.Value.URL)).Key;
+
+                    if (true == string.IsNullOrEmpty(windowId))
+                        window = MagicHelper.GoToWindow(urlOrId);
                     else
-                        BrowserSettings.WindowIdsToURL[window.WindowId].ActiveWindow = true;
+                        window = MagicHelper.GoToWindow(windowId);
 
-                    BrowserSettings.CurrentURL = window.Url;
-                    MarkWindowTab(window);
-
-                    // a GPALUrl asked for is the GPALUrl of the tab it found
-                    if (urlOrId is GPALUrl url)
+                    // the extension answers NOTOK, read as no window, when no tab holds the url
+                    if (null == window)
+                        GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"Failed to detect window with URL/ID [{urlOrId}]", this, GPALObjectType.Browser);
+                    else
                     {
+                        foreach (var key in BrowserSettings.WindowIdsToURL.Keys)
+                            BrowserSettings.WindowIdsToURL[key].ActiveWindow = false;
+
+                        if (false == BrowserSettings.WindowIdsToURL.ContainsKey(window.WindowId))
+                            BrowserSettings.WindowIdsToURL[window.WindowId] = new WindowInfo { URL = window.Url, ActiveWindow = true };
+                        else
+                            BrowserSettings.WindowIdsToURL[window.WindowId].ActiveWindow = true;
+
+                        BrowserSettings.CurrentURL = window.Url;
+                        MarkWindowTab(window);
+
+                        // a GPALUrl asked for is the GPALUrl of the tab it found
+                        if (urlOrId is GPALUrl url)
+                        {
+                            BrowserSettings.CurrentGPALUrl = url;
+                            RecordTabGPALUrl();
+                        }
+                    }
+                }
+                else if (true == UsePuppeteer)
+                {
+                    // Puppeteer finds the window by the url of one of its tabs, or by a tab index, makes that tab active
+                    // and answers its target id, or none when nothing matched. It answers no window id or url, so the
+                    // url is read back below
+                    Dictionary<string, string> found = PuppeteerClient.GoToWindow(urlOrId).Execute<Dictionary<string, string>>();
+
+                    if (null == found?["targetId"])
+                        GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"Failed to detect window with URL/ID [{urlOrId}]", this, GPALObjectType.Browser);
+                    else if (urlOrId is GPALUrl url)
+                    {
+                        // a GPALUrl asked for is the GPALUrl of the tab it found
                         BrowserSettings.CurrentGPALUrl = url;
                         RecordTabGPALUrl();
                     }
                 }
-            }
-            else if (true == UsePuppeteer)
-            {
-                // Puppeteer finds the window by the url of one of its tabs, or by a tab index, makes that tab active
-                // and answers its target id, or none when nothing matched. It answers no window id or url, so the
-                // url is read back below
-                Dictionary<string, string> found = PuppeteerClient.GoToWindow(urlOrId).Execute<Dictionary<string, string>>();
+                else if (true == UseSelenium)
+                {
+                    // a GPALUrl is found by its url, as a url string is: the tab whose url holds it, or the handle given
+                    string wanted = urlOrId is GPALUrl wantedUrl ? wantedUrl.Url : urlOrId as string;
+                    string startHandle = null;   // none when the tab the driver was on has closed, as a popup that closes itself does
+                    string targetHandle = null;
 
-                if (null == found?["targetId"])
-                    GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"Failed to detect window with URL/ID [{urlOrId}]", this, GPALObjectType.Browser);
-                else if (urlOrId is GPALUrl url)
-                {
-                    // a GPALUrl asked for is the GPALUrl of the tab it found
-                    BrowserSettings.CurrentGPALUrl = url;
-                    RecordTabGPALUrl();
-                }
-            }
-            else if (true == UseSelenium)
-            {
-                // a GPALUrl is found by its url, as a url string is: the tab whose url holds it, or the handle given
-                string wanted = urlOrId is GPALUrl wantedUrl ? wantedUrl.Url : urlOrId as string;
-                string startHandle = null;   // none when the tab the driver was on has closed, as a popup that closes itself does
-                string targetHandle = null;
-
-                try
-                {
-                    startHandle = BrowserDriver.CurrentWindowHandle;
-                }
-                catch (NoSuchWindowException)
-                {
-                    // the search below switches from a closed tab as well
-                }
-
-                foreach (var handle in BrowserDriver.WindowHandles)
-                {
-                    BrowserDriver.SwitchTo().Window(handle);
-                    if (null != wanted && (handle == wanted || BrowserDriver.Url.Contains(wanted)))
+                    try
                     {
-                        targetHandle = handle;
-                        break;
+                        startHandle = BrowserDriver.CurrentWindowHandle;
+                    }
+                    catch (NoSuchWindowException)
+                    {
+                        // the search below switches from a closed tab as well
+                    }
+
+                    foreach (var handle in BrowserDriver.WindowHandles)
+                    {
+                        BrowserDriver.SwitchTo().Window(handle);
+                        if (null != wanted && (handle == wanted || BrowserDriver.Url.Contains(wanted)))
+                        {
+                            targetHandle = handle;
+                            break;
+                        }
+                    }
+
+                    if (targetHandle != null)
+                    {
+                        BrowserDriver.SwitchTo().Window(targetHandle);
+                        BrowserSettings.CurrentURL = BrowserDriver.Url;
+
+                        // a GPALUrl asked for is the GPALUrl of the tab it found
+                        if (urlOrId is GPALUrl url)
+                        {
+                            BrowserSettings.CurrentGPALUrl = url;
+                            RecordTabGPALUrl();
+                        }
+                    }
+                    else
+                    {
+                        // the search went through every tab; back to the one it started on, if it is still open
+                        if (null != startHandle)
+                            BrowserDriver.SwitchTo().Window(startHandle);
+                        GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"Failed to detect window with URL/ID [{urlOrId}]", this, GPALObjectType.Browser);
                     }
                 }
 
-                if (targetHandle != null)
-                {
-                    BrowserDriver.SwitchTo().Window(targetHandle);
-                    BrowserSettings.CurrentURL = BrowserDriver.Url;
+                GetSetCurrentUrl();
 
-                    // a GPALUrl asked for is the GPALUrl of the tab it found
-                    if (urlOrId is GPALUrl url)
-                    {
-                        BrowserSettings.CurrentGPALUrl = url;
-                        RecordTabGPALUrl();
-                    }
-                }
-                else
-                {
-                    // the search went through every tab; back to the one it started on, if it is still open
-                    if (null != startHandle)
-                        BrowserDriver.SwitchTo().Window(startHandle);
-                    GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"Failed to detect window with URL/ID [{urlOrId}]", this, GPALObjectType.Browser);
-                }
+                // the tab now shown takes its GPALUrl; a GPALUrl asked for was recorded for it above
+                SetTabGPALUrl();
             }
-
-            GetSetCurrentUrl();
-
-            // the tab now shown takes its GPALUrl; a GPALUrl asked for was recorded for it above
-            SetTabGPALUrl();
 
             return this;
         }
@@ -1439,132 +1546,138 @@ namespace GenerallyPositive.Browser
 
             InAction(false);
 
-            BrowserSettings.CurrentGPALUrl = null;
-
-            // Puppeteer has no window to ask for a url once the last one is closed
-            bool lastPuppeteerWindowClosed = false;
-
-            if (true == UseOttoMagic)
+            // a browser found gone has nothing to do this in, and that has been reported once
+            if (null != GoneAt)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped closing the window: the browser is gone", this, GPALObjectType.Browser);
+            else
             {
-                // The extension closes the current window when sent nothing, and matches a url against every tab itself.
-                // A window id given, or the id of a listed window found for the url, is sent as the id. A closed window
-                // is taken off the list.
-                string windowIdToClose;
-                if (null != givenWindowId)
-                    windowIdToClose = BrowserSettings.WindowIdsToURL.ContainsKey(urlOrId) ? (string)urlOrId : null;
-                else
-                    windowIdToClose = urlOrId is string urlStr ? FindListedWindow(urlStr) : null;
+                BrowserSettings.CurrentGPALUrl = null;
 
-                WindowTuple newActiveWindow;
-                if (null != givenWindowId)
-                    newActiveWindow = MagicHelper.CloseWindow(givenWindowId.Value);
-                else if (true == int.TryParse(windowIdToClose, out int windowId))
-                    newActiveWindow = MagicHelper.CloseWindow(windowId);
-                else
-                    newActiveWindow = MagicHelper.CloseWindow(urlOrId);
+                // Puppeteer has no window to ask for a url once the last one is closed
+                bool lastPuppeteerWindowClosed = false;
 
-                if (null == newActiveWindow)
+                if (true == UseOttoMagic)
                 {
-                    GPAL.PublishSimpleEvent(GPALEventType.ERROR,
-                        $"No window found to close for [{urlOrId}]", this, GPALObjectType.Browser);
-                    return this;
+                    // The extension closes the current window when sent nothing, and matches a url against every tab itself.
+                    // A window id given, or the id of a listed window found for the url, is sent as the id. A closed window
+                    // is taken off the list.
+                    string windowIdToClose;
+                    if (null != givenWindowId)
+                        windowIdToClose = BrowserSettings.WindowIdsToURL.ContainsKey(urlOrId) ? (string)urlOrId : null;
+                    else
+                        windowIdToClose = urlOrId is string urlStr ? FindListedWindow(urlStr) : null;
+
+                    WindowTuple newActiveWindow;
+                    if (null != givenWindowId)
+                        newActiveWindow = MagicHelper.CloseWindow(givenWindowId.Value);
+                    else if (true == int.TryParse(windowIdToClose, out int windowId))
+                        newActiveWindow = MagicHelper.CloseWindow(windowId);
+                    else
+                        newActiveWindow = MagicHelper.CloseWindow(urlOrId);
+
+                    if (null == newActiveWindow)
+                    {
+                        GPAL.PublishSimpleEvent(GPALEventType.ERROR,
+                            $"No window found to close for [{urlOrId}]", this, GPALObjectType.Browser);
+                        return this;
+                    }
+
+                    if (null != windowIdToClose)
+                        BrowserSettings.WindowIdsToURL.Remove(windowIdToClose);
+
+                    // The extension goes down with the last window, so nothing is left to ask for the url
+                    if (true == string.IsNullOrEmpty(newActiveWindow.WindowId))
+                    {
+                        BrowserSettings.CurrentURL = null;
+                        GPAL.PublishSimpleEvent(GPALEventType.INFO, "[CloseWindow()] closed the last window", this, GPALObjectType.Browser);
+                        return this;
+                    }
+
+                    // Update active status for the new one
+                    foreach (var key in BrowserSettings.WindowIdsToURL.Keys.ToList())
+                        BrowserSettings.WindowIdsToURL[key].ActiveWindow = false;
+
+                    BrowserSettings.WindowIdsToURL[newActiveWindow.WindowId] = new WindowInfo
+                    {
+                        URL = newActiveWindow.Url,
+                        ActiveWindow = true
+                    };
+
+                    BrowserSettings.CurrentURL = newActiveWindow.Url;
+                    MarkWindowTab(newActiveWindow);
+                }
+                else if (true == UsePuppeteer)
+                {
+                    // Puppeteer handles its own tracking and current URL update
+                    if (urlOrId is string urlStr)
+                        PuppeteerClient.CloseWindow(MagicHelper.GetFullUrl(urlStr, this, out bool _, true)).Execute();
+                    else
+                        PuppeteerClient.CloseWindow().Execute();
+
+                    // The communicator says when the last window closed
+                    if (true == BrowserSettings.PuppeteerCommunicator._windowSessionsQueue.IsEmpty)
+                    {
+                        lastPuppeteerWindowClosed = true;
+                        BrowserSettings.CurrentURL = null;
+                    }
+                }
+                else // Selenium
+                {
+                    // Edge's phantom tab is known before the windows are counted, and never counted
+                    ResolveGhostTabHandle();
+
+                    // The window the driver is on, which a close by url stays on unless it is the one closed
+                    string currentHandle = BrowserDriver.CurrentWindowHandle;
+                    string handleToClose = urlOrId is string urlStr ? FindListedWindow(urlStr) : currentHandle;
+
+                    if (string.IsNullOrEmpty(handleToClose))
+                    {
+                        GPAL.PublishSimpleEvent(GPALEventType.ERROR,
+                            $"No window found to close for [{urlOrId}]", this, GPALObjectType.Browser);
+                        return this;
+                    }
+
+                    bool lastWindow = 1 == BrowserDriver.WindowHandles.Count(h => h != GhostTabHandle);
+
+                    // Switch to the target window and close it
+                    BrowserDriver.SwitchTo().Window(handleToClose);
+                    BrowserDriver.Close(); // Closes the current window/tab
+
+                    // Remove from internal tracking
+                    BrowserSettings.WindowIdsToURL.Remove(handleToClose);
+
+                    // The driver session ends with the last window, so nothing is left to switch to
+                    if (true == lastWindow)
+                    {
+                        GPAL.PublishSimpleEvent(GPALEventType.INFO, "[CloseWindow()] closed the last window", this, GPALObjectType.Browser);
+                        return this;
+                    }
+
+                    // Selenium stays on the closed window: go back to the window the driver was on, or when that one closed,
+                    // to the first window left, a tracked one when there is one, never Edge's phantom tab
+                    ReadOnlyCollection<string> handles = BrowserDriver.WindowHandles;
+                    string newActiveHandle = handleToClose != currentHandle && handles.Contains(currentHandle)
+                        ? currentHandle
+                        : BrowserSettings.WindowIdsToURL.Keys.FirstOrDefault(k => handles.Contains(k))
+                            ?? handles.FirstOrDefault(h => h != GhostTabHandle);
+                    BrowserDriver.SwitchTo().Window(newActiveHandle);
+
+                    // Update active flags
+                    foreach (var key in BrowserSettings.WindowIdsToURL.Keys)
+                        BrowserSettings.WindowIdsToURL[key].ActiveWindow = false;
+
+                    if (BrowserSettings.WindowIdsToURL.ContainsKey(newActiveHandle))
+                    {
+                        BrowserSettings.WindowIdsToURL[newActiveHandle].ActiveWindow = true;
+                        BrowserSettings.WindowIdsToURL[newActiveHandle].URL = BrowserDriver.Url; // refresh
+                    }
                 }
 
-                if (null != windowIdToClose)
-                    BrowserSettings.WindowIdsToURL.Remove(windowIdToClose);
-
-                // The extension goes down with the last window, so nothing is left to ask for the url
-                if (true == string.IsNullOrEmpty(newActiveWindow.WindowId))
+                if (false == lastPuppeteerWindowClosed)
                 {
-                    BrowserSettings.CurrentURL = null;
-                    GPAL.PublishSimpleEvent(GPALEventType.INFO, "[CloseWindow()] closed the last window", this, GPALObjectType.Browser);
-                    return this;
+                    GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Closed the window, now on [{UrlHelper.ForMessage(GetSetCurrentUrl())}].", this, GPALObjectType.Browser);
+                    SetTabGPALUrl();
                 }
-
-                // Update active status for the new one
-                foreach (var key in BrowserSettings.WindowIdsToURL.Keys.ToList())
-                    BrowserSettings.WindowIdsToURL[key].ActiveWindow = false;
-
-                BrowserSettings.WindowIdsToURL[newActiveWindow.WindowId] = new WindowInfo
-                {
-                    URL = newActiveWindow.Url,
-                    ActiveWindow = true
-                };
-
-                BrowserSettings.CurrentURL = newActiveWindow.Url;
-                MarkWindowTab(newActiveWindow);
-            }
-            else if (true == UsePuppeteer)
-            {
-                // Puppeteer handles its own tracking and current URL update
-                if (urlOrId is string urlStr)
-                    PuppeteerClient.CloseWindow(MagicHelper.GetFullUrl(urlStr, this, out bool _, true)).Execute();
-                else
-                    PuppeteerClient.CloseWindow().Execute();
-
-                // The communicator says when the last window closed
-                if (true == BrowserSettings.PuppeteerCommunicator._windowSessionsQueue.IsEmpty)
-                {
-                    lastPuppeteerWindowClosed = true;
-                    BrowserSettings.CurrentURL = null;
-                }
-            }
-            else // Selenium
-            {
-                // Edge's phantom tab is known before the windows are counted, and never counted
-                ResolveGhostTabHandle();
-
-                // The window the driver is on, which a close by url stays on unless it is the one closed
-                string currentHandle = BrowserDriver.CurrentWindowHandle;
-                string handleToClose = urlOrId is string urlStr ? FindListedWindow(urlStr) : currentHandle;
-
-                if (string.IsNullOrEmpty(handleToClose))
-                {
-                    GPAL.PublishSimpleEvent(GPALEventType.ERROR,
-                        $"No window found to close for [{urlOrId}]", this, GPALObjectType.Browser);
-                    return this;
-                }
-
-                bool lastWindow = 1 == BrowserDriver.WindowHandles.Count(h => h != GhostTabHandle);
-
-                // Switch to the target window and close it
-                BrowserDriver.SwitchTo().Window(handleToClose);
-                BrowserDriver.Close(); // Closes the current window/tab
-
-                // Remove from internal tracking
-                BrowserSettings.WindowIdsToURL.Remove(handleToClose);
-
-                // The driver session ends with the last window, so nothing is left to switch to
-                if (true == lastWindow)
-                {
-                    GPAL.PublishSimpleEvent(GPALEventType.INFO, "[CloseWindow()] closed the last window", this, GPALObjectType.Browser);
-                    return this;
-                }
-
-                // Selenium stays on the closed window: go back to the window the driver was on, or when that one closed,
-                // to the first window left, a tracked one when there is one, never Edge's phantom tab
-                ReadOnlyCollection<string> handles = BrowserDriver.WindowHandles;
-                string newActiveHandle = handleToClose != currentHandle && handles.Contains(currentHandle)
-                    ? currentHandle
-                    : BrowserSettings.WindowIdsToURL.Keys.FirstOrDefault(k => handles.Contains(k))
-                        ?? handles.FirstOrDefault(h => h != GhostTabHandle);
-                BrowserDriver.SwitchTo().Window(newActiveHandle);
-
-                // Update active flags
-                foreach (var key in BrowserSettings.WindowIdsToURL.Keys)
-                    BrowserSettings.WindowIdsToURL[key].ActiveWindow = false;
-
-                if (BrowserSettings.WindowIdsToURL.ContainsKey(newActiveHandle))
-                {
-                    BrowserSettings.WindowIdsToURL[newActiveHandle].ActiveWindow = true;
-                    BrowserSettings.WindowIdsToURL[newActiveHandle].URL = BrowserDriver.Url; // refresh
-                }
-            }
-
-            if (false == lastPuppeteerWindowClosed)
-            {
-                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Closed the window, now on [{UrlHelper.ForMessage(GetSetCurrentUrl())}].", this, GPALObjectType.Browser);
-                SetTabGPALUrl();
             }
 
             return this;

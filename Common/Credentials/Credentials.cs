@@ -631,7 +631,8 @@ namespace GenerallyPositive
         /// one to use by its issuer or account name. A new code comes every 30 seconds unless the URI says otherwise.
         /// </summary>
         /// <param name="code">Receives the code, or an empty string if no secret was set or it could not be read</param>
-        public void GetOtpCode(out string code)
+        /// <returns>This instance, so the workflow carries on</returns>
+        public ICredentials GetOtpCode(out string code)
         {
             code = "";
             OtpAccount account = OtpHandler.ChooseAccount(OtpHandler.ReadAccounts(OtpSecret), Target);
@@ -639,8 +640,9 @@ namespace GenerallyPositive
             {
                 code = OtpHandler.GenerateCode(account.Uri, DateTime.UtcNow, out DateTime validUntil);
                 if (false == string.IsNullOrEmpty(code))
-                    GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Made the one-time code for [{account.Issuer}], current until [{validUntil.ToLocalTime():HH:mm:ss}].", null, GPALObjectType.Other);
+                    GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Made the one-time code for [{account.Issuer}], current until [{validUntil.ToLocalTime():HH:mm:ss}].", this, GPALObjectType.Other);
             }
+            return this;
         }
 
         /// <summary>
@@ -731,7 +733,8 @@ namespace GenerallyPositive
         /// Fetches a new access token for ServiceType using the credentials/configuration supplied so far, and stores it in AccessToken/IssueTime/ExpiresIn.
         /// </summary>
         /// <param name="accessToken">Receives the fetched access token, or an empty string if the fetch failed or ServiceType has no token fetcher.</param>
-        public void FetchAccessToken(out string accessToken)
+        /// <returns>This instance, so the workflow carries on</returns>
+        public ICredentials FetchAccessToken(out string accessToken)
         {
             switch (ServiceType)
             {
@@ -772,10 +775,11 @@ namespace GenerallyPositive
                     AccessToken = ServiceKey;
                     break;
                 default:
-                    GPAL.PublishSimpleEvent(GPALEventType.ERROR, "No access token fetcher for service.", null, GPALObjectType.None);
+                    GPAL.PublishSimpleEvent(GPALEventType.ERROR, "No access token fetcher for service.", this, GPALObjectType.Other);
                     break;
             }
             accessToken = AccessToken;
+            return this;
         }
         /// <summary>
         /// Returns true if AccessToken has not been fetched, or if it has passed ExpiresAt.

@@ -201,30 +201,38 @@ namespace GenerallyPositive.Browser
                             {
                                 await MovePointerTo(x, y, effectiveSessionId).ConfigureAwait(false);
 
-                                // PRESS
-                                responses.Add(await SendCommand<object>(DevToolsMethods.InputDispatchMouseEvent, new
+                                // one press and release per click: a double click is two clicks, the second counted 2, so the
+                                // page sees click, click, dblclick as it does from a real mouse
+                                for (int count = 1; count <= clickCount; count++)
                                 {
-                                    type = "mousePressed",
-                                    button,
-                                    buttons = PressedButtons(button),
-                                    clickCount,
-                                    x,
-                                    y,
-                                    modifiers
-                                }, effectiveSessionId).ConfigureAwait(false));
+                                    if (1 < count)
+                                        await Task.Delay(random.Next(60, 140)).ConfigureAwait(false); // the gap between the two clicks
 
-                                await Task.Delay(random.Next(60, 140)).ConfigureAwait(false); // human-like
+                                    // PRESS
+                                    responses.Add(await SendCommand<object>(DevToolsMethods.InputDispatchMouseEvent, new
+                                    {
+                                        type = "mousePressed",
+                                        button,
+                                        buttons = PressedButtons(button),
+                                        clickCount = count,
+                                        x,
+                                        y,
+                                        modifiers
+                                    }, effectiveSessionId).ConfigureAwait(false));
 
-                                // RELEASE
-                                responses.Add(await SendCommand<object>(DevToolsMethods.InputDispatchMouseEvent, new
-                                {
-                                    type = "mouseReleased",
-                                    button,
-                                    clickCount,
-                                    x,
-                                    y,
-                                    modifiers
-                                }, effectiveSessionId).ConfigureAwait(false));
+                                    await Task.Delay(random.Next(60, 140)).ConfigureAwait(false); // human-like
+
+                                    // RELEASE
+                                    responses.Add(await SendCommand<object>(DevToolsMethods.InputDispatchMouseEvent, new
+                                    {
+                                        type = "mouseReleased",
+                                        button,
+                                        clickCount = count,
+                                        x,
+                                        y,
+                                        modifiers
+                                    }, effectiveSessionId).ConfigureAwait(false));
+                                }
                                 cdpSuccess = true;
                             }
                         }
@@ -284,30 +292,38 @@ namespace GenerallyPositive.Browser
 
                         await MovePointerTo(x, y, effectiveSessionId).ConfigureAwait(false);
 
-                        // PRESS
-                        responses.Add(await SendCommand<object>(DevToolsMethods.InputDispatchMouseEvent, new
+                        // one press and release per click: a double click is two clicks, the second counted 2, so the
+                        // page sees click, click, dblclick as it does from a real mouse
+                        for (int count = 1; count <= clickCount; count++)
                         {
-                            type = "mousePressed",
-                            button,
-                            buttons = PressedButtons(button),
-                            clickCount,
-                            x,
-                            y,
-                            modifiers
-                        }, effectiveSessionId).ConfigureAwait(false));
+                            if (1 < count)
+                                await Task.Delay(random.Next(60, 140)).ConfigureAwait(false); // the gap between the two clicks
 
-                        await Task.Delay(random.Next(60, 140)).ConfigureAwait(false); // human-like
+                            // PRESS
+                            responses.Add(await SendCommand<object>(DevToolsMethods.InputDispatchMouseEvent, new
+                            {
+                                type = "mousePressed",
+                                button,
+                                buttons = PressedButtons(button),
+                                clickCount = count,
+                                x,
+                                y,
+                                modifiers
+                            }, effectiveSessionId).ConfigureAwait(false));
 
-                        // RELEASE
-                        responses.Add(await SendCommand<object>(DevToolsMethods.InputDispatchMouseEvent, new
-                        {
-                            type = "mouseReleased",
-                            button,
-                            clickCount,
-                            x,
-                            y,
-                            modifiers
-                        }, effectiveSessionId).ConfigureAwait(false));
+                            await Task.Delay(random.Next(60, 140)).ConfigureAwait(false); // human-like
+
+                            // RELEASE
+                            responses.Add(await SendCommand<object>(DevToolsMethods.InputDispatchMouseEvent, new
+                            {
+                                type = "mouseReleased",
+                                button,
+                                clickCount = count,
+                                x,
+                                y,
+                                modifiers
+                            }, effectiveSessionId).ConfigureAwait(false));
+                        }
                         cdpSuccess = true;
                     }
                     else if (true == elementNotRendered)
@@ -731,28 +747,36 @@ namespace GenerallyPositive.Browser
             // land the pointer first so :hover resolves before the press, same as a real mouse would
             await MovePointerTo(x, y, sessionId).ConfigureAwait(false);
 
-            responses.Add(await SendCommand<object>(DevToolsMethods.InputDispatchMouseEvent, new
+            // one press and release per click: a double click is two clicks, the second counted 2, so the
+            // page sees click, click, dblclick as it does from a real mouse
+            for (int count = 1; count <= clickCount; count++)
             {
-                type = "mousePressed",
-                button,
-                buttons = PressedButtons(button),
-                clickCount,
-                x,
-                y,
-                modifiers
-            }, sessionId).ConfigureAwait(false));
+                if (1 < count)
+                    await Task.Delay(random.Next(60, 140)).ConfigureAwait(false); // the gap between the two clicks
 
-            await Task.Delay(random.Next(60, 140)).ConfigureAwait(false); // human-like
+                responses.Add(await SendCommand<object>(DevToolsMethods.InputDispatchMouseEvent, new
+                {
+                    type = "mousePressed",
+                    button,
+                    buttons = PressedButtons(button),
+                    clickCount = count,
+                    x,
+                    y,
+                    modifiers
+                }, sessionId).ConfigureAwait(false));
 
-            responses.Add(await SendCommand<object>(DevToolsMethods.InputDispatchMouseEvent, new
-            {
-                type = "mouseReleased",
-                button,
-                clickCount,
-                x,
-                y,
-                modifiers
-            }, sessionId).ConfigureAwait(false));
+                await Task.Delay(random.Next(60, 140)).ConfigureAwait(false); // human-like
+
+                responses.Add(await SendCommand<object>(DevToolsMethods.InputDispatchMouseEvent, new
+                {
+                    type = "mouseReleased",
+                    button,
+                    clickCount = count,
+                    x,
+                    y,
+                    modifiers
+                }, sessionId).ConfigureAwait(false));
+            }
         }
 
         // Implementation for "move-to-point"

@@ -268,12 +268,15 @@ namespace GenerallyPositive.Browser
         /// <returns>Fluent interface to write your workflow</returns>
         public IAllowAfterWaitFor WaitFor(WaitTime waitForTimeInMs)
         {
-            // after an action there are no selectors to wait on, so this sleeps
-            if (true == CurrentUOW.ActionCalled)
+            // after an action there are no selectors to wait on, so this sleeps. A browser already found gone has
+            // nothing to wait for
+            if (true == CurrentUOW.ActionCalled && null == GoneAt)
             {
                 GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Sleeping for [{waitForTimeInMs}] ms", this, GPALObjectType.Browser);
                 Thread.Sleep(waitForTimeInMs);
             }
+            else if (true == CurrentUOW.ActionCalled)
+                GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Not sleeping for [{waitForTimeInMs}] ms: the browser is gone", this, GPALObjectType.Browser);
             else
                 CurrentUOW.WaitForInMs = waitForTimeInMs;
 
@@ -386,9 +389,14 @@ namespace GenerallyPositive.Browser
             if (null != ClosedAt)
                 throw new GPALException($"This browser was closed at [{ClosedAt:HH:mm:ss}] and a closed browser is done. Create a new one with GPAL.Browser.");
 
+            // A browser already found gone has nothing to run a step in, so the step is skipped
+            if (null != GoneAt)
+                return false;
+
             // A Selenium driver or browser that has exited, a lost session, or no window left answers nothing, and every
-            // command after it waits out its timeout. That is GPAL's own infrastructure gone, so the browser is closed,
-            // freeing its profile, and the workflow ends, as on Puppeteer.
+            // command after it waits out its timeout. The browser is marked gone, which ends what is left of it and
+            // frees its profile, and the steps after this are skipped, as on Puppeteer, so the workflow runs to its end
+            // without ending the program.
             string gone = null;
             Exception sessionError = null;
 
@@ -416,16 +424,9 @@ namespace GenerallyPositive.Browser
 
             if (null != gone)
             {
-                string msg = $"{gone}, so there is nothing left to send a command to";
+                MarkGone(gone, sessionError);
 
-                if (null == sessionError)
-                    GPAL.PublishSimpleEvent(GPALEventType.ERROR, msg, this, GPALObjectType.Browser);
-                else
-                    GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, msg, this, GPALObjectType.Browser, sessionError);
-
-                Close();
-
-                throw new GPALException($"{GPAL.MyMethodName()}: {msg}");
+                return false;
             }
 
             // settled before anything is launched, because the engine chosen here decides which of the branches
@@ -655,6 +656,15 @@ namespace GenerallyPositive.Browser
                 resolved = true == UseOttoMagic ? InteractionType.OttoMagic : InteractionType.JavaScript;
             else if (InteractionType.Selenium == selector.RequestedInteractionType && false == UseSelenium)
                 GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Selector [{selector.Name}] asked for selenium interaction, which the [{AutomationEngine}] engine has no driver for. Using [{engineDefault}].", this, GPALObjectType.Browser);
+
+            // Firefox gives extensions no debugger, so OttoMagic there makes trusted input as script input; said once
+            if (true == UseOttoMagic && BrowserType.FireFox == BrowserSettings.BrowserType && false == trustedFirefoxReported
+                && (InteractionType.Trusted == selector.RequestedInteractionType || true == BrowserSettings.UseTrusted))
+            {
+                trustedFirefoxReported = true;
+
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Firefox gives extensions no debugger, so trusted input asked for on [{AutomationEngine}] is made as script input.", this, GPALObjectType.Browser);
+            }
 
             selector.InteractionType = resolved;
         }

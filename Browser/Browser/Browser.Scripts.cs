@@ -16,6 +16,7 @@
 
 #define DONOTUSECDP // which solution to use for printDomElement
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using static GenerallyPositive.Enums;
@@ -26,25 +27,81 @@ namespace GenerallyPositive.Browser
 {
     public partial class Browser
     {
+        // the javascript WithScript gave, run by the ExecuteJavaScriptObj or ExecuteJavaScriptStr that hands back a result
+        private string _script;
+
+        /// <summary>The result of the last ExecuteJavaScriptObj. Kept for 1.x; use WithScript(js).ExecuteJavaScriptStr(out string) or ExecuteJavaScriptObj(out object). Removed in 2.0.</summary>
+        [Obsolete("Use WithScript(js).ExecuteJavaScriptStr(out string) or ExecuteJavaScriptObj(out object). Removed in 2.0.")]
+        public object JavaScriptResultObj { get; private set; }
+
+        /// <summary>The result of the last ExecuteJavaScriptStr. Kept for 1.x; use WithScript(js).ExecuteJavaScriptStr(out string) or ExecuteJavaScriptObj(out object). Removed in 2.0.</summary>
+        [Obsolete("Use WithScript(js).ExecuteJavaScriptStr(out string) or ExecuteJavaScriptObj(out object). Removed in 2.0.")]
+        public string JavaScriptResultStr { get; private set; }
+
         /// <summary>
-        /// Executes JavaScript in the browser and stores the raw result object in JavaScriptResultObj.
+        /// Executes JavaScript in the browser. To have the result handed back, give the script with
+        /// <see cref="WithScript"/> and call <see cref="IAllowExecuteJavaScriptResult.ExecuteJavaScriptObj(out object)"/>.
         /// </summary>
         /// <param name="javascript">JavaScript to execute</param>
         /// <returns>Fluent interface to write your workflow</returns>
         public IAllowBrowserActionOrAnySelector ExecuteJavaScriptObj([JavaScript] string javascript)
         {
+#pragma warning disable CS0618 // the obsolete result property is kept filled for 1.x workflows
             JavaScriptResultObj = BrowserHelper.ExecuteJavaScriptObj(javascript, this);
+#pragma warning restore CS0618
             return this;
         }
 
         /// <summary>
-        /// Executes JavaScript in the browser and stores the result as a string in JavaScriptResultStr.
+        /// Executes JavaScript in the browser. To have the result handed back, give the script with
+        /// <see cref="WithScript"/> and call <see cref="IAllowExecuteJavaScriptResult.ExecuteJavaScriptStr(out string)"/>.
         /// </summary>
         /// <param name="javascript">JavaScript to execute</param>
         /// <returns>Fluent interface to write your workflow</returns>
         public IAllowBrowserActionOrAnySelector ExecuteJavaScriptStr([JavaScript] string javascript)
         {
+#pragma warning disable CS0618 // the obsolete result property is kept filled for 1.x workflows
             JavaScriptResultStr = BrowserHelper.ExecuteJavaScript(this, javascript);
+#pragma warning restore CS0618
+            return this;
+        }
+
+        /// <summary>
+        /// Sets the javascript that the next <see cref="IAllowExecuteJavaScriptResult.ExecuteJavaScriptObj(out object)"/> or
+        /// <see cref="IAllowExecuteJavaScriptResult.ExecuteJavaScriptStr(out string)"/> runs.
+        /// <code>
+        /// browser
+        ///     .WithScript("return document.title;")
+        ///     .ExecuteJavaScriptStr(out string title);
+        /// </code>
+        /// </summary>
+        /// <param name="javascript">JavaScript to execute</param>
+        /// <returns>The two executes that hand the result back</returns>
+        public IAllowExecuteJavaScriptResult WithScript([JavaScript] string javascript)
+        {
+            _script = javascript;
+            return this;
+        }
+
+        /// <summary>
+        /// Executes the javascript given with <see cref="WithScript"/> and hands back the raw result object.
+        /// </summary>
+        /// <param name="result">Receives the result object</param>
+        /// <returns>Fluent interface to write your workflow</returns>
+        IAllowBrowserActionOrAnySelector IAllowExecuteJavaScriptResult.ExecuteJavaScriptObj(out object result)
+        {
+            result = BrowserHelper.ExecuteJavaScriptObj(_script, this);
+            return this;
+        }
+
+        /// <summary>
+        /// Executes the javascript given with <see cref="WithScript"/> and hands back the result as a string.
+        /// </summary>
+        /// <param name="result">Receives the result string</param>
+        /// <returns>Fluent interface to write your workflow</returns>
+        IAllowBrowserActionOrAnySelector IAllowExecuteJavaScriptResult.ExecuteJavaScriptStr(out string result)
+        {
+            result = BrowserHelper.ExecuteJavaScript(this, _script);
             return this;
         }
 
@@ -105,8 +162,11 @@ namespace GenerallyPositive.Browser
         public IAllowBrowserActionOrAnySelector InjectScript([JavaScript] string script)
         {
             // no browser to inject into until the first .GoTo()/.Get() launches one, so the script is held
-            // and registered the moment the engine answers, ahead of the first navigation
-            if (false == EngineReachable)
+            // and registered the moment the engine answers, ahead of the first navigation. A browser found gone
+            // takes none, and that has been reported once
+            if (null != GoneAt)
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped injecting the script: the browser is gone", this, GPALObjectType.Browser);
+            else if (false == EngineReachable)
                 _pendingInjectedScripts.Add(script);
             else
                 RegisterInjectedScript(script);
@@ -138,7 +198,10 @@ namespace GenerallyPositive.Browser
             // scripts still waiting on a browser go first, so one queued and then cleared never reaches the page
             _pendingInjectedScripts.Clear();
 
-            if (true == EngineReachable)
+            // a browser found gone has nothing to clear them from, and that has been reported once
+            if (null != GoneAt)
+                _injectedScriptIdentifiers.Clear();
+            else if (true == EngineReachable)
             {
                 if (true == UseOttoMagic)
                 {
@@ -156,22 +219,6 @@ namespace GenerallyPositive.Browser
                 }
             }
             return this;
-        }
-        /// <summary>
-        /// The result object returned by the most recent <see cref="ExecuteJavaScriptObj"/> call.
-        /// </summary>
-        public object JavaScriptResultObj
-        {
-            get => BrowserSettings.JavaScriptResultObj;
-            internal set => BrowserSettings.JavaScriptResultObj = value;
-        }
-        /// <summary>
-        /// The result string returned by the most recent <see cref="ExecuteJavaScriptStr"/> call.
-        /// </summary>
-        public string JavaScriptResultStr
-        {
-            get => BrowserSettings.JavaScriptResultStr;
-            internal set => BrowserSettings.JavaScriptResultStr = value;
         }
         /// <summary>
         /// Extracts Next.js hydration data (e.g. __NEXT_DATA__) embedded in the current page's HTML.
@@ -224,7 +271,10 @@ namespace GenerallyPositive.Browser
         {
             string reported;
 
-            if (true == UseOttoMagic)
+            // a browser found gone has no page to read, so nothing is reported
+            if (null != GoneAt)
+                reported = null;
+            else if (true == UseOttoMagic)
                 reported = MagicHelper.GetHydrationScripts();
             else if (true == UsePuppeteer)
                 // Runtime.evaluate takes an expression, so the function is self-invoking

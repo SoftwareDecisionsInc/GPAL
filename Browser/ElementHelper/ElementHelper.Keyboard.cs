@@ -135,12 +135,18 @@ namespace GenerallyPositive.Browser
                                 HardwareFillInFrom(browser, elem, selector.OffsetX, selector.OffsetY, useText, writeMode);
                             else if ("GPALElement" == elem.TagName)
                                 // image match with no element under it - focus the coordinate and type
-                                FillInFrom(browser, ToViewportPoint(browser, elem, selector), useText, writeMode);
+                                FillInFrom(browser, ToViewportPoint(browser, elem, selector), useText, writeMode,
+                                    0 != selector.OffsetX || 0 != selector.OffsetY);
                             else if (browser.UseOttoMagic)
                             {
                                 if (false == browser.BrowserSettings.UseHeadless && InteractionType.Hardware == selector.InteractionType)
                                     ElementHelper.HardwareFillInFrom(browser, elem, selector.OffsetX, selector.OffsetY, useText, writeMode);
-                                else
+                                // A selector with WithTrusted, the OttoMagicTrusted engine, or a selector that asked for
+                                // hardware on a hidden desktop, which the keyboard cannot reach, wants real typing: a
+                                // trusted click puts the focus in the element, then the text is typed as trusted keys.
+                                // Where the browser cannot (Firefox), the script fill stands in.
+                                else if (false == (true == WantsTrustedInput(browser, selector)
+                                    && true == TrustedFillInFrom(browser, selector, elem, useText, writeMode)))
                                     switch (writeMode)
                                     {
                                         case WriteMode.Append:
@@ -205,67 +211,128 @@ namespace GenerallyPositive.Browser
         /// <param name="keyCode">Virtual keycode to send (e.g. GPAL.VK_RETURN)</param>
         public static void SeleniumSendKeys(Browser browser, GPALElement element, byte keyCode)
         {
-                // Map the byte keycode to Selenium Keys constants
-                string keyToSend;
+            element.SendKeys(SeleniumKeyFor(keyCode));
+        }
+        /// <summary>
+        /// The Selenium key for a virtual keycode: the named key for the special keys GPAL knows, the character
+        /// itself for the rest.
+        /// </summary>
+        /// <param name="keyCode">Virtual keycode (e.g. GPAL.VK_RETURN)</param>
+        /// <returns>What Selenium sends for it</returns>
+        private static string SeleniumKeyFor(byte keyCode)
+        {
+            // Map the byte keycode to Selenium Keys constants
+            string keyToSend;
 
-                switch (keyCode)
-                {
-                    case 0x12: // VK_ALT
-                        keyToSend = Keys.Alt;
-                        break;
-                    case 0x2e: // VK_DELETE
-                        keyToSend = Keys.Delete;
-                        break;
-                    case 0x79: // VK_F10
-                        keyToSend = Keys.F10;
-                        break;
-                    case 0x21: // VK_PRIOR
-                        keyToSend = Keys.PageUp;
-                        break;
-                    case 0x22: // VK_NEXT
-                        keyToSend = Keys.PageDown;
-                        break;
-                    case 0x23: // VK_END
-                        keyToSend = Keys.End;
-                        break;
-                    case 0x24: // VK_HOME
-                        keyToSend = Keys.Home;
-                        break;
-                    case 0x28: // VK_DOWN
-                        keyToSend = Keys.ArrowDown;
-                        break;
-                    case 0x09: // VK_TAB
-                        keyToSend = Keys.Tab;
-                        break;
-                    case 0x0D: // VK_RETURN
-                        keyToSend = Keys.Return;
-                        break;
-                    case 0x27: // VK_SHIFT_RIGHT
-                        keyToSend = Keys.Shift;
-                        break;
-                    case 0xA0: // VK_SHIFT_LEFT
-                        keyToSend = Keys.LeftShift;
-                        break;
-                    case 0xA2: // VK_CONTROL_LEFT
-                        keyToSend = Keys.LeftControl;
-                        break;
-                    case 0xA3: // VK_CONTROL_RIGHT
-                        keyToSend = Keys.Control;
-                        break;
-                    case 0x20: // VK_SPACE
-                        keyToSend = Keys.Space;
-                        break;
-                    case 0x08: // VK_BACK
-                        keyToSend = Keys.Backspace;
-                        break;
-                    default:
-                        // If it's a character key, use fromCharCode method for alphanumeric keys
-                        keyToSend = ((char)keyCode).ToString();
-                        break;
-                }
+            switch (keyCode)
+            {
+                case 0x12: // VK_ALT
+                    keyToSend = Keys.Alt;
+                    break;
+                case 0x2e: // VK_DELETE
+                    keyToSend = Keys.Delete;
+                    break;
+                case 0x70: // VK_F1
+                    keyToSend = Keys.F1;
+                    break;
+                case 0x71: // VK_F2
+                    keyToSend = Keys.F2;
+                    break;
+                case 0x72: // VK_F3
+                    keyToSend = Keys.F3;
+                    break;
+                case 0x73: // VK_F4
+                    keyToSend = Keys.F4;
+                    break;
+                case 0x74: // VK_F5
+                    keyToSend = Keys.F5;
+                    break;
+                case 0x75: // VK_F6
+                    keyToSend = Keys.F6;
+                    break;
+                case 0x76: // VK_F7
+                    keyToSend = Keys.F7;
+                    break;
+                case 0x77: // VK_F8
+                    keyToSend = Keys.F8;
+                    break;
+                case 0x78: // VK_F9
+                    keyToSend = Keys.F9;
+                    break;
+                case 0x79: // VK_F10
+                    keyToSend = Keys.F10;
+                    break;
+                case 0x7A: // VK_F11
+                    keyToSend = Keys.F11;
+                    break;
+                case 0x7B: // VK_F12
+                    keyToSend = Keys.F12;
+                    break;
+                case 0x21: // VK_PRIOR
+                    keyToSend = Keys.PageUp;
+                    break;
+                case 0x22: // VK_NEXT
+                    keyToSend = Keys.PageDown;
+                    break;
+                case 0x23: // VK_END
+                    keyToSend = Keys.End;
+                    break;
+                case 0x24: // VK_HOME
+                    keyToSend = Keys.Home;
+                    break;
+                case 0x28: // VK_DOWN
+                    keyToSend = Keys.ArrowDown;
+                    break;
+                case 0x09: // VK_TAB
+                    keyToSend = Keys.Tab;
+                    break;
+                case 0x0D: // VK_RETURN
+                    keyToSend = Keys.Return;
+                    break;
+                case 0x25: // VK_LEFT
+                    keyToSend = Keys.ArrowLeft;
+                    break;
+                case 0x26: // VK_UP
+                    keyToSend = Keys.ArrowUp;
+                    break;
+                case 0x27: // VK_RIGHT
+                    keyToSend = Keys.ArrowRight;
+                    break;
+                case 0x10: // VK_SHIFT
+                    keyToSend = Keys.Shift;
+                    break;
+                case 0x11: // VK_CONTROL
+                    keyToSend = Keys.Control;
+                    break;
+                case 0x1B: // VK_ESCAPE
+                    keyToSend = Keys.Escape;
+                    break;
+                case 0x2D: // VK_INSERT
+                    keyToSend = Keys.Insert;
+                    break;
+                case 0xA0: // VK_SHIFT_LEFT
+                    keyToSend = Keys.LeftShift;
+                    break;
+                case 0xA2: // VK_CONTROL_LEFT
+                    keyToSend = Keys.LeftControl;
+                    break;
+                case 0xA3: // VK_CONTROL_RIGHT
+                    keyToSend = Keys.Control;
+                    break;
+                case 0x20: // VK_SPACE
+                    keyToSend = Keys.Space;
+                    break;
+                case 0x08: // VK_BACK
+                    keyToSend = Keys.Backspace;
+                    break;
+                default:
+                    // a keycode names a key, not a character: the letter keys (0x41 to 0x5A) type the lowercase letter,
+                    // as a key pressed without Shift does on the other engines; the rest type their character
+                    keyToSend = (0x41 <= keyCode && 0x5A >= keyCode ? char.ToLowerInvariant((char)keyCode) : (char)keyCode).ToString();
+                    break;
+            }
 
-                // Find the element to send keys to
-                element.SendKeys(keyToSend);
+            return keyToSend;
         }
         /// <summary>
         /// Fills in <paramref name="elem"/> using Selenium SendKeys, handling Overwrite/Append/Insert write modes
@@ -289,15 +356,24 @@ namespace GenerallyPositive.Browser
 
             try
             {
+                // In an input or textarea, Ctrl+A and Backspace delete what it holds before the typing, as a person
+                // would: a page that puts its own value back after Clear still loses it. Ctrl+A is kept out of
+                // other elements, where it would select a whole editor or the page. Ctrl+End or Ctrl+Home puts the
+                // caret at the end or the start, and Keys.Null lets go of Ctrl before the text is typed
+                string keys = textToUse;
+                string tag = elem.TagName?.ToLowerInvariant();
                 if (WriteMode.Overwrite == writeMode)
-                    elem.Clear();
-                else if (WriteMode.Append == writeMode)
                 {
-                    textToUse = elem.Text + textToUse;
                     elem.Clear();
+                    if ("input" == tag || "textarea" == tag)
+                        keys = Keys.Control + "a" + Keys.Null + Keys.Backspace + textToUse;
                 }
+                else if (WriteMode.Append == writeMode)
+                    keys = Keys.Control + Keys.End + Keys.Null + textToUse;
+                else if (WriteMode.Insert == writeMode)
+                    keys = Keys.Control + Keys.Home + Keys.Null + textToUse;
 
-                elem.SendKeys(textToUse);   // fast path - whole string at once
+                elem.SendKeys(keys);   // fast path - whole string at once
             }
             catch (GPALException)
             {
@@ -575,13 +651,31 @@ namespace GenerallyPositive.Browser
             BrowserHelper.ExecuteJavaScript(browser, "arguments[0].focus();", webElement.WebElement);
 
             // Set .value, not the value attribute. The attribute is only the default; once the field has been typed
-            // in, the browser submits the property.
-            if (WriteMode.Overwrite == writeMode)
-                BrowserHelper.ExecuteJavaScript(browser, "arguments[0].value = arguments[1]", webElement.WebElement, text);
-            else if (WriteMode.Append == writeMode)
-                BrowserHelper.ExecuteJavaScript(browser, "arguments[0].value = arguments[0].value + arguments[1]", webElement.WebElement, text);
-            else if (WriteMode.Insert == writeMode)
-                BrowserHelper.ExecuteJavaScript(browser, "arguments[0].value = arguments[1] + arguments[0].value", webElement.WebElement, text);
+            // in, the browser submits the property. It is set through the element type's own setter, not one a
+            // framework put on the element: React records a value set through its own and ignores the input event
+            BrowserHelper.ExecuteJavaScript(browser, @"
+                const el = arguments[0], text = arguments[1], mode = arguments[2];
+                const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
+                            : el instanceof HTMLInputElement ? HTMLInputElement.prototype : null;
+                const desc = null === proto ? null : Object.getOwnPropertyDescriptor(proto, 'value');
+                const now = desc ? desc.get.call(el) : (el.value || '');
+                const value = 'Append' === mode ? now + text : 'Insert' === mode ? text + now : text;
+                if (desc && desc.set) {
+                    desc.set.call(el, value);
+                } else if (el.isContentEditable) {
+                    // replace the text the way typing would, so a rich editor keeps its own markup
+                    const now = el.innerText.replace(/[\u200B\uFEFF]/g, '').replace(/\n+$/, '');
+                    const range = document.createRange();
+                    range.selectNodeContents(el);
+                    const selection = window.getSelection();
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                    const edited = 'Append' === mode ? now + text : 'Insert' === mode ? text + now : text;
+                    if (false === document.execCommand('insertText', false, edited))
+                        el.innerText = edited;
+                } else {
+                    el.value = value;
+                }", webElement.WebElement, text, writeMode.ToString());
 
             // Fire input and change as typing does, so pages that track the value themselves (React and similar)
             // see it.
@@ -942,21 +1036,38 @@ namespace GenerallyPositive.Browser
         /// <summary>
         /// Types into an image match with no DOM handle, by clicking the coordinate to focus whatever is there and
         /// then sending the text to the focused element. Used when there is no hardware keyboard path available,
-        /// which in practice means headless.
+        /// which in practice means headless. Insert goes to the start of the field and Append to its end, as on every
+        /// other path, unless the selector names an offset: then the text goes where that click put the caret.
         /// </summary>
         /// <param name="browser">Browser to type in</param>
         /// <param name="point">Viewport coordinate to focus</param>
         /// <param name="text">Text to enter</param>
         /// <param name="writeMode">Append, Insert or Overwrite</param>
-        private static void FillInFrom(Browser browser, Point point, string text, WriteMode writeMode)
+        /// <param name="atClick">True when the selector names an offset, so the text goes where the click landed</param>
+        private static void FillInFrom(Browser browser, Point point, string text, WriteMode writeMode, bool atClick)
         {
             // No element to set a value on, so click the point to focus it, then type.
             Click(browser, point, ClickType.LeftClick, ModifierKeys.NONE);
+
+            // Ctrl+Home for Insert and Ctrl+End for Append move the caret where the text belongs, as the hardware path does
+            byte caretKey = 0;
+
+            if (false == atClick && WriteMode.Insert == writeMode)
+                caretKey = GPAL.VK_HOME;
+            else if (false == atClick && WriteMode.Append == writeMode)
+                caretKey = GPAL.VK_END;
 
             if (true == browser.UsePuppeteer)
             {
                 if (WriteMode.Overwrite == writeMode)
                     GPAL.PublishSimpleEvent(GPALEventType.WARNING, "[Overwrite] cannot clear an image match by coordinate, the text will be added to whatever is already there.", browser, GPALObjectType.Browser);
+
+                if (0 != caretKey)
+                {
+                    browser.PuppeteerClient.PressModifierKey(ModifierKeys.Control).Execute();
+                    browser.PuppeteerClient.SendKey(caretKey).Execute();
+                    browser.PuppeteerClient.ReleaseModifierKey(ModifierKeys.Control).Execute();
+                }
 
                 browser.PuppeteerClient.SendString(text).Execute();
             }
@@ -966,6 +1077,10 @@ namespace GenerallyPositive.Browser
 
                 if (WriteMode.Overwrite == writeMode)
                     actions.KeyDown(Keys.Control).SendKeys("a").KeyUp(Keys.Control);
+                else if (GPAL.VK_HOME == caretKey)
+                    actions.KeyDown(Keys.Control).SendKeys(Keys.Home).KeyUp(Keys.Control);
+                else if (GPAL.VK_END == caretKey)
+                    actions.KeyDown(Keys.Control).SendKeys(Keys.End).KeyUp(Keys.Control);
 
                 actions.SendKeys(text).Perform();
             }
@@ -975,7 +1090,7 @@ namespace GenerallyPositive.Browser
                 // (needs Allow user scripts on). It follows shadow roots to the focused element, uses the native
                 // value setter so frameworks see the change, and fires input and change.
                 string answer = RunPageScript(browser, $@"
-                    (function (text, mode) {{
+                    (function (text, mode, atClick) {{
                         var el = document.activeElement;
 
                         while (el && el.shadowRoot && el.shadowRoot.activeElement)
@@ -987,10 +1102,11 @@ namespace GenerallyPositive.Browser
                         if (el.isContentEditable) {{
                             if ('Overwrite' === mode)
                                 document.execCommand('selectAll', false, null);
-                            else if ('Append' === mode) {{
+                            else if (!atClick) {{
+                                // Insert at the start, Append at the end; with an offset the text goes where the click landed
                                 var range = document.createRange();
                                 range.selectNodeContents(el);
-                                range.collapse(false);
+                                range.collapse('Insert' === mode);
                                 var selection = window.getSelection();
                                 selection.removeAllRanges();
                                 selection.addRange(range);
@@ -1006,16 +1122,17 @@ namespace GenerallyPositive.Browser
                             return 'the focused ' + el.tagName.toLowerCase() + ' takes no text';
 
                         var current = el.value || '';
-                        var next = 'Overwrite' === mode ? text : current + text;
+                        var next = 'Overwrite' === mode ? text : 'Insert' === mode ? text + current : current + text;
 
-                        if ('Insert' === mode && typeof el.selectionStart === 'number' && null !== el.selectionStart)
+                        // with an offset the text goes where the click put the caret
+                        if (atClick && 'Overwrite' !== mode && typeof el.selectionStart === 'number' && null !== el.selectionStart)
                             next = current.slice(0, el.selectionStart) + text + current.slice(el.selectionEnd);
 
                         descriptor.set.call(el, next);
                         el.dispatchEvent(new Event('input', {{ bubbles: true }}));
                         el.dispatchEvent(new Event('change', {{ bubbles: true }}));
                         return 'ok';
-                    }})({Newtonsoft.Json.JsonConvert.SerializeObject(text)}, {Newtonsoft.Json.JsonConvert.SerializeObject(writeMode.ToString())})");
+                    }})({Newtonsoft.Json.JsonConvert.SerializeObject(text)}, {Newtonsoft.Json.JsonConvert.SerializeObject(writeMode.ToString())}, {(true == atClick ? "true" : "false")})");
 
                 if ("ok" != answer)
                     GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Cannot fill in the image match by coordinate. OttoMagic focused it with a trusted click, and could not write into it [{answer ?? "no answer"}].", browser, GPALObjectType.Browser);
@@ -1213,44 +1330,191 @@ namespace GenerallyPositive.Browser
             }
         }
         /// <summary>
-        /// Sends a single virtual keycode using hardware emulation, OttoMagic, Puppeteer, or JavaScript/Selenium,
-        /// depending on browser settings. With hardware emulation, VK_RETURN on a non-editable matched element
-        /// clicks it instead of sending Enter.
+        /// Sends a single virtual keycode. With selectors in the unit of work it goes to each element they match:
+        /// Selenium sends it to the element, the other engines focus the element without clicking it and send it
+        /// there, and with hardware emulation VK_RETURN on an element that takes no typing clicks it instead. With no
+        /// selector it goes to whatever has the focus, on every engine.
         /// </summary>
         /// <param name="browser">Browser to send the key to</param>
         /// <param name="VKCode">Virtual keycode to send (e.g. GPAL.VK_RETURN)</param>
         public static void SendKey(Browser browser, byte VKCode)
         {
-            if (true == browser.BrowserSettings.UseHardware)
+            List<Selector> selectors = browser.CurrentUOW.WithSelectorList.Where(selector => SelectorType.Selector == selector.SelectorType).ToList();
+
+            // the OttoMagicTrusted engine sends a key with no selector as a trusted key; Firefox, which gives extensions
+            // no debugger, gets the script key
+            if (0 == selectors.Count)
             {
-                if (GPAL.VK_RETURN == VKCode)
+                if (false == (true == browser.BrowserSettings.UseTrusted && BrowserType.FireFox != browser.BrowserSettings.BrowserType
+                    && true == browser.MagicHelper.TrustedKey(VKCode)))
+                    SendKeyToFocus(browser, VKCode);
+            }
+            else
+                foreach (Selector selector in selectors)
                 {
-                    var matched = browser.CurrentUOW.CurrentSelector?.WebSelectorMatchedResults?.FirstOrDefault();
-                    if (false == ElementHelper.IsElementEditable(matched))
+                    ElementHelper.FindWebElements(browser, browser.CurrentUOW, selector, out bool _, out List<GPALElement> matchedElements);
+
+                    // FindWebElements calls CallIF handlers which can handle an action and delete a node, check here before moving on
+                    if (true == selector.DeleteMe || null == matchedElements)
+                        PublishToEventHandler(browser, selector, matchedElements?.ToList());
+                    else
                     {
-                        matched.Click();
-                        return;
+                        int rowCount = 0;
+
+                        foreach (GPALElement elem in matchedElements.Where(element => null != element))
+                        {
+                            if (true == browser.BrowserSettings.UseHardware && GPAL.VK_RETURN == VKCode && false == IsElementEditable(elem))
+                                Click(browser, selector, elem, ClickType.LeftClick, ModifierKeys.NONE);
+                            else if (false == browser.BrowserSettings.UseHardware && true == browser.UseSelenium)
+                            {
+                                try
+                                {
+                                    if (InteractionType.JavaScript == selector.InteractionType)
+                                        ElementHelper.JavaScriptSendKey(browser, elem, VKCode);
+                                    else
+                                        ElementHelper.SeleniumSendKeys(browser, elem, VKCode);
+                                }
+                                catch (GPALException)
+                                {
+                                    throw;
+                                }
+                                catch (Exception)
+                                {
+                                    // an element Selenium will not type into, such as the outer div of an editor, is
+                                    // focused in the page as on the other engines, and gets the key there
+                                    if (true == FocusForKey(browser, elem))
+                                        SendKeyToFocus(browser, VKCode);
+                                    else
+                                        GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"The key was not sent to [{elem.TagName}] of selector [{selector.Name}]: it cannot take the focus", browser, GPALObjectType.Browser);
+                                }
+                            }
+                            // focused in the page without a click, so the caret stays where it was and no click lands
+                            // on the page; an element that cannot take the focus gets no key, rather than the key
+                            // going to whatever had the focus before
+                            // a selector with WithTrusted, the OttoMagicTrusted engine, or a selector that asked for
+                            // hardware on a hidden desktop, which the keyboard cannot reach, gets a trusted key under
+                            // OttoMagic, falling back to the script key where the browser cannot (Firefox)
+                            else if (true == FocusForKey(browser, elem))
+                            {
+                                if (false == (true == WantsTrustedInput(browser, selector)
+                                    && true == browser.MagicHelper.TrustedKey(VKCode)))
+                                    SendKeyToFocus(browser, VKCode);
+                            }
+                            else
+                                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"The key was not sent to [{elem.TagName}] of selector [{selector.Name}]: it cannot take the focus", browser, GPALObjectType.Browser);
+
+                            if (++rowCount >= browser.CurrentUOW.WithAllThatMatch)
+                                break;
+                        }
                     }
                 }
+        }
+        /// <summary>
+        /// Whether OttoMagic types into this selector's elements with trusted keys: the selector asked for it with
+        /// WithTrusted, the engine is OttoMagicTrusted, or the selector asked for hardware on a hidden desktop, which the
+        /// keyboard cannot reach. Never on Firefox, which gives extensions no debugger.
+        /// </summary>
+        /// <param name="browser">Browser the selector belongs to</param>
+        /// <param name="selector">Selector being typed into</param>
+        /// <returns>True for trusted keys</returns>
+        private static bool WantsTrustedInput(Browser browser, Selector selector)
+        {
+            return true == browser.UseOttoMagic
+                && BrowserType.FireFox != browser.BrowserSettings.BrowserType
+                && (InteractionType.Trusted == selector.RequestedInteractionType
+                    || true == browser.BrowserSettings.UseTrusted
+                    || (true == browser.BrowserSettings.HiddenDesktop && InteractionType.Hardware == selector.RequestedInteractionType));
+        }
+        /// <summary>
+        /// Fills in an element with trusted input under OttoMagic: a trusted left click focuses it, then the text is
+        /// typed through the browser's input pipeline, as a person would type it.
+        /// </summary>
+        /// <param name="browser">Browser the element belongs to</param>
+        /// <param name="selector">Selector the element was found by</param>
+        /// <param name="elem">Element to fill in</param>
+        /// <param name="text">Text to type</param>
+        /// <param name="writeMode">Overwrite, Append or Insert</param>
+        /// <returns>True when the text was typed</returns>
+        private static bool TrustedFillInFrom(Browser browser, Selector selector, GPALElement elem, string text, WriteMode writeMode)
+        {
+            // an input, textarea or select, or a selector that asked for hardware, gets OttoMagic's trusted click
+            Click(browser, selector, elem, ClickType.LeftClick, ModifierKeys.NONE);
 
-                HardwareHelper.SendKey(VKCode);
+            return browser.MagicHelper.TrustedType(text, writeMode);
+        }
+        /// <summary>
+        /// Focuses an element in the page without clicking it, found by its Css as every engine can, and says whether
+        /// the focus is now in it, looking through shadow roots to the element that really holds it. An element that
+        /// takes no focus itself, such as the outer div of an editor, has the first editable element inside it focused.
+        /// An element the page's own lookup cannot reach, inside a frame or a shadow root, is focused by the engine
+        /// instead.
+        /// </summary>
+        /// <param name="browser">Browser the element belongs to</param>
+        /// <param name="elem">Element to focus</param>
+        /// <returns>True when the element has the focus</returns>
+        private static bool FocusForKey(Browser browser, GPALElement elem)
+        {
+            string focused = BrowserHelper.ExecuteJavaScript(browser, $@"return (function(css) {{
+                    var el = document.querySelector(css);
+                    if (!el) return 'unreached';
+                    var deepActive = function() {{
+                        var active = document.activeElement;
+                        while (active && active.shadowRoot && active.shadowRoot.activeElement)
+                            active = active.shadowRoot.activeElement;
+                        return active;
+                    }};
+                    var had = el.contains(deepActive());
+                    el.focus();
+                    if (!el.contains(deepActive())) {{
+                        var inner = el.querySelector('textarea, input, [contenteditable]:not([contenteditable=""false""])');
+                        if (inner) inner.focus();
+                    }}
+                    var now = deepActive();
+                    // newly focused, the caret goes to the end, as Selenium leaves it; one already focused keeps its caret
+                    if (!had && el.contains(now)) {{
+                        try {{
+                            if ('selectionStart' in now && null !== now.selectionStart)
+                                now.setSelectionRange(now.value.length, now.value.length);
+                            else if (now.isContentEditable) {{
+                                var range = document.createRange();
+                                range.selectNodeContents(now);
+                                range.collapse(false);
+                                var selection = window.getSelection();
+                                selection.removeAllRanges();
+                                selection.addRange(range);
+                            }}
+                        }} catch (e) {{ }}
+                    }}
+                    return el.contains(now) ? 'focused' : 'unfocused';
+                }})({Newtonsoft.Json.JsonConvert.SerializeObject(elem.Css)});");
+
+            if ("unreached" == focused)
+            {
+                if (true == browser.UseOttoMagic)
+                    browser.MagicHelper.Focus(elem.Css);
+                else if (true == browser.UsePuppeteer)
+                    browser.PuppeteerClient.Focus(elem.Css).Execute();
+                else
+                    JavaScriptFocus(browser, elem);
             }
+
+            return "focused" == focused || "unreached" == focused;
+        }
+        /// <summary>
+        /// Sends a single virtual keycode to whatever has the focus, by hardware emulation or the browser's engine.
+        /// </summary>
+        /// <param name="browser">Browser to send the key to</param>
+        /// <param name="VKCode">Virtual keycode to send (e.g. GPAL.VK_RETURN)</param>
+        private static void SendKeyToFocus(Browser browser, byte VKCode)
+        {
+            if (true == browser.BrowserSettings.UseHardware)
+                HardwareHelper.SendKey(VKCode);
             else if (true == browser.BrowserSettings.UseOttoMagic)
                 browser.MagicHelper.SendKey(VKCode);
             else if (true == browser.BrowserSettings.UsePuppeteer)
                 browser.PuppeteerClient.SendKey(VKCode).Execute();
             else
-            {
-                {
-                    foreach (SelectorSettings.SelectorPathEntry selectorPathEntry in browser.CurrentUOW.CurrentSelector?.SelectorPaths)
-                        if (null != selectorPathEntry.WebSelectorFoundResults)
-                            foreach (GPALElement webElement in selectorPathEntry.WebSelectorFoundResults)
-                                if (InteractionType.JavaScript == browser.CurrentUOW.CurrentSelector?.InteractionType)
-                                    ElementHelper.JavaScriptSendKey(browser, webElement, VKCode);
-                                else
-                                    ElementHelper.SeleniumSendKeys(browser, webElement, VKCode);
-                }
-            }
+                new Actions(browser.BrowserDriver).SendKeys(SeleniumKeyFor(VKCode)).Perform();
         }
     }
 }

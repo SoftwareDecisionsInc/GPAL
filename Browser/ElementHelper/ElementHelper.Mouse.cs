@@ -1495,8 +1495,16 @@ namespace GenerallyPositive.Browser
                         // mouse cannot reach this desktop, so the trusted click stands in for it.
                         bool askedHardware = Enums.InteractionType.Hardware == selector.RequestedInteractionType;
 
-                        // A trusted click is at a viewport point, with no modifier keys.
-                        if ((true == trusted || true == field || true == askedHardware) && ClickType.LeftClick == clickType && ModifierKeys.NONE == modifierKeys)
+                        // A selector with WithTrusted, or the OttoMagicTrusted engine, asks for every click to be trusted;
+                        // not on Firefox, which gives extensions no debugger and was told so once
+                        bool askedTrusted = true == trusted
+                            || (BrowserType.FireFox != browser.BrowserSettings.BrowserType
+                                && (Enums.InteractionType.Trusted == selector.RequestedInteractionType || true == browser.BrowserSettings.UseTrusted));
+
+                        // A trusted click is at a viewport point, with no modifier keys. A middle click is always
+                        // trusted: the browser opens no tab for a script middle click, and opening one is what it is for.
+                        if (((true == askedTrusted || true == field || true == askedHardware) && ClickType.LeftClick == clickType || ClickType.MiddleClick == clickType)
+                            && ModifierKeys.NONE == modifierKeys)
                         {
                             // The point has to be on screen. OttoMagic skips the scroll above for its own clicks, so
                             // scroll as the mouse would, then read the rect.
@@ -1562,15 +1570,37 @@ namespace GenerallyPositive.Browser
                                 aim = aimNow();
                             }
 
-                            clicked = 0 < rect.Width && 0 < rect.Height && true == browser.MagicHelper.TrustedLeftClick(aim.X, aim.Y);
+                            // Something fixed over the point, a cookie banner or a chat button, takes the click. Bring the
+                            // element to the middle of the tab, as Puppeteer does, and aim again. A frame's element is not
+                            // asked about: its page reads points from the frame, not the tab
+                            if (false == inFrame && 0 < rect.Width && 0 < rect.Height
+                                && false == browser.MagicHelper.ElementFromPoint(locator, aim.X, aim.Y))
+                            {
+                                browser.MagicHelper.ScrollWindowVertical(aim.Y - tabHeight / 2);
+                                Thread.Sleep(250);  // as ScrollIntoView, so the page has moved before it is measured
+
+                                aim = aimNow();
+
+                                if (false == browser.MagicHelper.ElementFromPoint(locator, aim.X, aim.Y))
+                                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[Trusted][{clickType}] on selector [{selector.Name}] at [{aim.X},{aim.Y}] lands on something covering the element, so the page may not take it.", browser, GPALObjectType.Browser);
+                            }
+
+                            clicked = 0 < rect.Width && 0 < rect.Height
+                                && true == (ClickType.MiddleClick == clickType
+                                    ? browser.MagicHelper.TrustedMiddleClick(aim.X, aim.Y)
+                                    : browser.MagicHelper.TrustedLeftClick(aim.X, aim.Y));
 
                             if (true == clicked)
                                 GPAL.PublishSimpleEvent(GPALEventType.DEBUG, $"[Trusted][{clickType}] on selector [{selector.Name}] at [{aim.X},{aim.Y}], element at [{rect.X},{rect.Y}] size [{rect.Width}x{rect.Height}].", browser, GPALObjectType.Browser);
 
                             // Only a click asked to be trusted warns; a field falls back to the script click quietly.
-                            if (false == clicked && true == trusted)
+                            if (false == clicked && true == askedTrusted)
                                 GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[Trusted][{clickType}] on selector [{selector.Name}] was not made, falling back to [{clickType}].", browser, GPALObjectType.Browser);
                         }
+                        // OttoMagic's trusted click is a left or middle click with no keys held; anything else asked
+                        // to be trusted is made as a script click
+                        else if (true == askedTrusted)
+                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[Trusted][{clickType}]{(ModifierKeys.NONE == modifierKeys ? "" : $" with [{Browser.GetModifierKeys(modifierKeys)}] held")} on selector [{selector.Name}] has no trusted form on OttoMagic, so it is made as a script click.", browser, GPALObjectType.Browser);
 
                         if (false == clicked)
                         {

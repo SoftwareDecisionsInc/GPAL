@@ -311,7 +311,7 @@ namespace GenerallyPositive
         /// Strips HTML to readable, entity-decoded plain text with normalized inline whitespace. Used as the
         /// graceful fallback when the markdown converter throws on a page.
         /// </summary>
-        private static string HtmlToPlainText(string html)
+        internal static string HtmlToPlainText(string html)
         {
             if (string.IsNullOrWhiteSpace(html))
                 return string.Empty;

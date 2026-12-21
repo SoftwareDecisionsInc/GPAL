@@ -320,9 +320,6 @@ namespace GenerallyPositive
         /// <summary>10 seconds</summary>
         protected override TimeSpan DefaultTimeout => TimeSpan.FromSeconds(10);
 
-        /// <summary>The certificate the last check read, null when it read none</summary>
-        public CertificateResult LastResult { get; private set; }
-
         /// <summary>
         /// Returns this instance as <see cref="IGPALCertificate"/>.
         /// </summary>
@@ -331,33 +328,24 @@ namespace GenerallyPositive
         {
             return this;
         }
-        /// <summary>
-        /// The old name of <see cref="CheckCertificate()"/>.
-        /// </summary>
-        /// <returns>Fluent interface to continue the workflow</returns>
-        [Obsolete("Use CheckCertificate. Check is removed in 2.0.")]
+        /// <summary>The certificate the last check found, null when none ran. Kept for 1.x; use CheckCertificate(out CertificateResult). Removed in 2.0.</summary>
+        [Obsolete("Use CheckCertificate(out CertificateResult). Removed in 2.0.")]
+        public CertificateResult LastResult { get; private set; }
+
+        /// <summary>Kept for 1.x; use CheckCertificate(out CertificateResult). Removed in 2.0.</summary>
+        [Obsolete("Use CheckCertificate(out CertificateResult). Removed in 2.0.")]
         public IAllowCertificateSettingsAndActions Check()
         {
-            return CheckCertificate();
+            return CheckCertificate(out CertificateResult _);
         }
-        /// <summary>
-        /// The old name of <see cref="CheckCertificate(out CertificateResult)"/>.
-        /// </summary>
-        /// <param name="certificate">What CheckCertificate hands back</param>
-        /// <returns>Fluent interface to continue the workflow</returns>
-        [Obsolete("Use CheckCertificate. Check is removed in 2.0.")]
+
+        /// <summary>Kept for 1.x; use CheckCertificate(out CertificateResult). Removed in 2.0.</summary>
+        [Obsolete("Use CheckCertificate(out CertificateResult). Removed in 2.0.")]
         public IAllowCertificateSettingsAndActions Check(out CertificateResult certificate)
         {
             return CheckCertificate(out certificate);
         }
-        /// <summary>
-        /// Connects over TLS and reads the certificate the server offers. The result is on <see cref="LastResult"/>.
-        /// </summary>
-        /// <returns>Fluent interface to continue the workflow</returns>
-        public IAllowCertificateSettingsAndActions CheckCertificate()
-        {
-            return CheckCertificate(out CertificateResult _);
-        }
+
         /// <summary>
         /// Connects over TLS, reads the certificate the server offers and hands it back. It is published, and when it
         /// is not valid, why it is not is published as a warning.
@@ -367,7 +355,10 @@ namespace GenerallyPositive
         public IAllowCertificateSettingsAndActions CheckCertificate(out CertificateResult certificate)
         {
             LastError = null;
+            certificate = null;
+#pragma warning disable CS0618 // the obsolete LastResult starts each check empty
             LastResult = null;
+#pragma warning restore CS0618
 
             if (true == HasHost())
             {
@@ -399,7 +390,7 @@ namespace GenerallyPositive
                             else
                             {
                                 offered.Protocol = tls.SslProtocol.ToString();
-                                LastResult = offered;
+                                certificate = offered;
 
                                 GPAL.PublishSimpleEvent(GPALEventType.INFO, $"The certificate for [{Host}] on port [{Port}] expires [{offered.NotAfter:yyyy-MM-dd}], [{offered.DaysLeft}] day(s) left, issued by [{offered.IssuerName}].", this, GPALObjectType.Other);
 
@@ -423,7 +414,9 @@ namespace GenerallyPositive
                 }
             }
 
-            certificate = LastResult;
+#pragma warning disable CS0618 // the obsolete LastResult is kept filled for 1.x workflows
+            LastResult = certificate;
+#pragma warning restore CS0618
             return this;
         }
 
@@ -586,9 +579,6 @@ namespace GenerallyPositive
         /// <summary>5 seconds</summary>
         protected override TimeSpan DefaultTimeout => TimeSpan.FromSeconds(5);
 
-        /// <summary>The reply to the last ping, null when none was sent</summary>
-        public PingResult LastResult { get; private set; }
-
         /// <summary>
         /// Returns this instance as <see cref="IGPALPing"/>.
         /// </summary>
@@ -597,33 +587,24 @@ namespace GenerallyPositive
         {
             return this;
         }
-        /// <summary>
-        /// The old name of <see cref="Ping()"/>.
-        /// </summary>
-        /// <returns>Fluent interface to continue the workflow</returns>
-        [Obsolete("Use Ping. Check is removed in 2.0.")]
+        /// <summary>The reply the last check found, null when none ran. Kept for 1.x; use Ping(out PingResult). Removed in 2.0.</summary>
+        [Obsolete("Use Ping(out PingResult). Removed in 2.0.")]
+        public PingResult LastResult { get; private set; }
+
+        /// <summary>Kept for 1.x; use Ping(out PingResult). Removed in 2.0.</summary>
+        [Obsolete("Use Ping(out PingResult). Removed in 2.0.")]
         public IAllowPingSettingsAndActions Check()
         {
-            return Ping();
+            return Ping(out PingResult _);
         }
-        /// <summary>
-        /// The old name of <see cref="Ping(out PingResult)"/>.
-        /// </summary>
-        /// <param name="reply">What Ping hands back</param>
-        /// <returns>Fluent interface to continue the workflow</returns>
-        [Obsolete("Use Ping. Check is removed in 2.0.")]
+
+        /// <summary>Kept for 1.x; use Ping(out PingResult). Removed in 2.0.</summary>
+        [Obsolete("Use Ping(out PingResult). Removed in 2.0.")]
         public IAllowPingSettingsAndActions Check(out PingResult reply)
         {
             return Ping(out reply);
         }
-        /// <summary>
-        /// Pings the server once and waits for its reply. The result is on <see cref="LastResult"/>.
-        /// </summary>
-        /// <returns>Fluent interface to continue the workflow</returns>
-        public IAllowPingSettingsAndActions Ping()
-        {
-            return Ping(out PingResult _);
-        }
+
         /// <summary>
         /// Pings the server once, waits for its reply and hands it back. A reply is published; no reply is published as
         /// a warning. A host name that cannot be found is a failure, on LastError.
@@ -633,7 +614,10 @@ namespace GenerallyPositive
         public IAllowPingSettingsAndActions Ping(out PingResult reply)
         {
             LastError = null;
+            reply = null;
+#pragma warning disable CS0618 // the obsolete LastResult starts each check empty
             LastResult = null;
+#pragma warning restore CS0618
 
             if (true == HasHost())
             {
@@ -644,7 +628,7 @@ namespace GenerallyPositive
                         PingReply answer = ping.Send(Host, TimeoutMilliseconds);
                         bool replied = IPStatus.Success == answer.Status;
 
-                        LastResult = new PingResult
+                        reply = new PingResult
                         {
                             Host = Host,
                             Address = true == replied ? answer.Address?.ToString() : null,
@@ -655,9 +639,9 @@ namespace GenerallyPositive
                         };
 
                         if (true == replied)
-                            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{Host}] replied to a ping from [{LastResult.Address}] in [{LastResult.Milliseconds}] ms.", this, GPALObjectType.Other);
+                            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"[{Host}] replied to a ping from [{reply.Address}] in [{reply.Milliseconds}] ms.", this, GPALObjectType.Other);
                         else
-                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{Host}] did not reply to a ping: [{LastResult.Status}]", this, GPALObjectType.Other);
+                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{Host}] did not reply to a ping: [{reply.Status}]", this, GPALObjectType.Other);
                     }
                 }
                 catch (Exception ex)
@@ -669,7 +653,9 @@ namespace GenerallyPositive
                 }
             }
 
-            reply = LastResult;
+#pragma warning disable CS0618 // the obsolete LastResult is kept filled for 1.x workflows
+            LastResult = reply;
+#pragma warning restore CS0618
             return this;
         }
     }
@@ -699,9 +685,6 @@ namespace GenerallyPositive
         /// <summary>5 seconds</summary>
         protected override TimeSpan DefaultTimeout => TimeSpan.FromSeconds(5);
 
-        /// <summary>What the last check found, null when none ran</summary>
-        public PortResult LastResult { get; private set; }
-
         /// <summary>
         /// Returns this instance as <see cref="IGPALPort"/>.
         /// </summary>
@@ -710,33 +693,24 @@ namespace GenerallyPositive
         {
             return this;
         }
-        /// <summary>
-        /// The old name of <see cref="CheckPort()"/>.
-        /// </summary>
-        /// <returns>Fluent interface to continue the workflow</returns>
-        [Obsolete("Use CheckPort. Check is removed in 2.0.")]
+        /// <summary>The port result the last check found, null when none ran. Kept for 1.x; use CheckPort(out PortResult). Removed in 2.0.</summary>
+        [Obsolete("Use CheckPort(out PortResult). Removed in 2.0.")]
+        public PortResult LastResult { get; private set; }
+
+        /// <summary>Kept for 1.x; use CheckPort(out PortResult). Removed in 2.0.</summary>
+        [Obsolete("Use CheckPort(out PortResult). Removed in 2.0.")]
         public IAllowPortSettingsAndActions Check()
         {
-            return CheckPort();
+            return CheckPort(out PortResult _);
         }
-        /// <summary>
-        /// The old name of <see cref="CheckPort(out PortResult)"/>.
-        /// </summary>
-        /// <param name="port">What CheckPort hands back</param>
-        /// <returns>Fluent interface to continue the workflow</returns>
-        [Obsolete("Use CheckPort. Check is removed in 2.0.")]
+
+        /// <summary>Kept for 1.x; use CheckPort(out PortResult). Removed in 2.0.</summary>
+        [Obsolete("Use CheckPort(out PortResult). Removed in 2.0.")]
         public IAllowPortSettingsAndActions Check(out PortResult port)
         {
             return CheckPort(out port);
         }
-        /// <summary>
-        /// Opens a TCP connection to the port and closes it. The result is on <see cref="LastResult"/>.
-        /// </summary>
-        /// <returns>Fluent interface to continue the workflow</returns>
-        public IAllowPortSettingsAndActions CheckPort()
-        {
-            return CheckPort(out PortResult _);
-        }
+
         /// <summary>
         /// Opens a TCP connection to the port, closes it and hands back what it found. An open port is published; one
         /// that refused or did not answer in time is published as a warning. A host name that cannot be found is a
@@ -747,7 +721,10 @@ namespace GenerallyPositive
         public IAllowPortSettingsAndActions CheckPort(out PortResult port)
         {
             LastError = null;
+            port = null;
+#pragma warning disable CS0618 // the obsolete LastResult starts each check empty
             LastResult = null;
+#pragma warning restore CS0618
 
             if (true == HasHost())
             {
@@ -762,7 +739,7 @@ namespace GenerallyPositive
                         PublishUnreachable(failure, timedOut);
                     else
                     {
-                        LastResult = new PortResult
+                        port = new PortResult
                         {
                             Host = Host,
                             Port = Port,
@@ -772,17 +749,19 @@ namespace GenerallyPositive
                             Checked = DateTime.Now
                         };
 
-                        if (true == LastResult.Open)
+                        if (true == port.Open)
                             GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Port [{Port}] on [{Host}] is open, in [{milliseconds}] ms.", this, GPALObjectType.Other);
                         else
-                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Port [{Port}] on [{Host}] did not open: [{LastResult.Reason}] after [{milliseconds}] ms", this, GPALObjectType.Other);
+                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Port [{Port}] on [{Host}] did not open: [{port.Reason}] after [{milliseconds}] ms", this, GPALObjectType.Other);
                     }
 
                     connection?.Dispose();
                 }
             }
 
-            port = LastResult;
+#pragma warning disable CS0618 // the obsolete LastResult is kept filled for 1.x workflows
+            LastResult = port;
+#pragma warning restore CS0618
             return this;
         }
     }

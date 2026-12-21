@@ -1270,7 +1270,7 @@ namespace GenerallyPositive.GPALForm
             ApplyWidth(gPALTextArea.Width, textBox);
             textBox.Text = gPALTextArea.Text;
 
-            textBox.TextChanged += new EventHandler(delegate (Object sender, EventArgs a) { gPALTextArea.Text = ((PlaceholderTextBox)sender).RealText; }); // copy changed text up to control, never the placeholder
+            textBox.TextChanged += new EventHandler(delegate (Object sender, EventArgs a) { gPALTextArea.TextFromControl(((PlaceholderTextBox)sender).RealText); }); // copy changed text up to control, never the placeholder
 
             foreach (var (evt, handler) in gPALTextArea.Callbacks)
             {
@@ -1317,10 +1317,10 @@ namespace GenerallyPositive.GPALForm
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Bottom | AnchorStyles.Right,
                 Enabled = gPALRichTextBox.Enabled
             };
+            // Setting WindowsControl draws the text so far, in GPALRichTextBox.Realized
             gPALRichTextBox.WindowsControl = richTextBox;
 
             ApplyWidth(gPALRichTextBox.Width, richTextBox);
-            GPALRichTextBox.RenderMarkdown(richTextBox, gPALRichTextBox.Text);
 
             // Do not copy the control's text back; it shows rendered Markdown, while Text holds the source.
             foreach (var (evt, handler) in gPALRichTextBox.Callbacks)

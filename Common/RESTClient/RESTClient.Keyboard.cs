@@ -145,6 +145,54 @@ namespace GenerallyPositive
             }
             return this;
         }
+        /// <summary>
+        /// Types text at the focused element through the browser's input pipeline, as trusted key events. Overwrite
+        /// clears the element first, Append and Insert type at its end or its start. NOTOK when the browser has no
+        /// debugger to attach (Firefox).
+        /// <example>client.TrustedType("Hello", WriteMode.Overwrite).Execute&lt;bool&gt;();</example>
+        /// </summary>
+        /// <param name="text">The text to type</param>
+        /// <param name="writeMode">Overwrite, Append or Insert</param>
+        /// <returns></returns>
+        public IAllowRESTExecution TrustedType(string text, WriteMode writeMode)
+        {
+            WithEndpoint(ApiEndpoint.TrustedType);
+
+            object typing = new { text, writeMode = writeMode.ToString().ToLowerInvariant() };
+
+            _parameters = null == _parameters
+                ? typing
+                : MergeParameters(_parameters, typing);
+
+            // POST: GPALRestAPI passes no GET parameters to the extension.
+            WithHttpMethod("POST");
+
+            return this;
+        }
+        /// <summary>
+        /// Presses one key at the focused element through the browser's input pipeline, as a trusted key event. NOTOK
+        /// when the browser has no debugger to attach (Firefox), or the key has no DOM name.
+        /// <example>client.TrustedKey(GPAL.VK_RETURN).Execute&lt;bool&gt;();</example>
+        /// </summary>
+        /// <param name="vkcode">The Windows virtual-key code of the key to press</param>
+        /// <returns></returns>
+        public IAllowRESTExecution TrustedKey(byte vkcode)
+        {
+            WithEndpoint(ApiEndpoint.TrustedKey);
+
+            // a key with no DOM name goes out with an empty key, which the extension answers NOTOK
+            VkCodeToDomKeyConverter.TryConvertVkCodeToDomKey(vkcode, out string key, out string code);
+
+            object press = new { key = key ?? string.Empty, code = code ?? string.Empty, vk = (int)vkcode };
+
+            _parameters = null == _parameters
+                ? press
+                : MergeParameters(_parameters, press);
+
+            WithHttpMethod("POST");
+
+            return this;
+        }
 
         /// <summary>
         /// Sends a string

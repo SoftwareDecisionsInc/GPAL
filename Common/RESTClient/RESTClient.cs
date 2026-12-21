@@ -184,7 +184,7 @@ namespace GenerallyPositive
             [ApiEndpoint.IsVisibleInViewport] = (new string[] { }, new string[] { "css", "xpath", "elementId", "gpalElements" }, dict => true == dict.ContainsKey("css") || true == dict.ContainsKey("xpath") || true == dict.ContainsKey("elementId") || true == dict.ContainsKey("gpalElements")),
             [ApiEndpoint.LeftClick] = (new string[] { }, new string[] { "css", "xpath", "elementId", "gpalElements", "modifiers" }, dict => true == dict.ContainsKey("css") || true == dict.ContainsKey("xpath") || true == dict.ContainsKey("elementId") || true == dict.ContainsKey("gpalElements")),
             [ApiEndpoint.LeftClickAndDownload] = (new[] { "downloadPath" }, new string[] { "css", "xpath", "elementId", "gpalElements", "modifiers" }, dict => true == dict.ContainsKey("css") || true == dict.ContainsKey("xpath") || true == dict.ContainsKey("elementId") || true == dict.ContainsKey("gpalElements")),
-            [ApiEndpoint.LeftDoubleClick] = (new string [] { }, new string[] { "css", "xpath", "elementId", "gpalElements" }, dict => true == dict.ContainsKey("css") || true == dict.ContainsKey("xpath") || true == dict.ContainsKey("elementId") || true == dict.ContainsKey("gpalElements")),
+            [ApiEndpoint.LeftDoubleClick] = (new string [] { }, new string[] { "css", "xpath", "elementId", "gpalElements", "modifiers" }, dict => true == dict.ContainsKey("css") || true == dict.ContainsKey("xpath") || true == dict.ContainsKey("elementId") || true == dict.ContainsKey("gpalElements")),
             [ApiEndpoint.Maximize] = (new string[] { }, new string[] { }, null),
             [ApiEndpoint.MiddleClick] = (new string[] { }, new string[] { "css", "xpath", "elementId", "gpalElements", "modifiers" }, dict => true == dict.ContainsKey("css") || true == dict.ContainsKey("xpath") || true == dict.ContainsKey("elementId") || true == dict.ContainsKey("gpalElements")),
             [ApiEndpoint.Minimize] = (new string[] { }, new string[] { }, null),
@@ -240,7 +240,7 @@ namespace GenerallyPositive
             [ApiEndpoint.SwitchToElement] = (new string[] { }, new string[] { "css", "xpath", "elementId" }, dict => true == dict.ContainsKey("css") || true == dict.ContainsKey("xpath") || true == dict.ContainsKey("elementId")),
             [ApiEndpoint.SwitchToFrame] = (new string[] { }, new string[] { "css", "xpath", "elementId" }, dict => true == dict.ContainsKey("css") || true == dict.ContainsKey("xpath") || true == dict.ContainsKey("elementId")),
             [ApiEndpoint.SwitchToShadowRoot] = (new string[] { }, new string[] { "css", "xpath", "elementId" }, dict => true == dict.ContainsKey("css") || true == dict.ContainsKey("xpath") || true == dict.ContainsKey("elementId")),
-            [ApiEndpoint.TabCount] = (new string[] { }, new string[] { }, null),
+            [ApiEndpoint.TabCount] = (new string[] { }, new[] { "tabId" }, null),   // with a tab id, how many tabs have it: 1 or 0
             [ApiEndpoint.TopBrowser] = (new string[] { }, new string[] { }, null),
             [ApiEndpoint.MoveToPoint] = (new[] { "x", "y" }, new string[] { }, null),
             // Allow modifiers: the point click always sends them, including every Puppeteer point click (e.g. an image
@@ -248,6 +248,8 @@ namespace GenerallyPositive
             [ApiEndpoint.ClickPoint] = (new[] { "x", "y" }, new string[] { "clickType", "modifiers" }, null),
             [ApiEndpoint.TrustedLeftClick] = (new[] { "x", "y" }, new string[] { "holdMs" }, null),   // the extension clicks a viewport point and holds for holdMs; it reads no element
             [ApiEndpoint.TrustedMiddleClick] = (new[] { "x", "y" }, new string[] { "holdMs" }, null), // the same, with the middle button
+            [ApiEndpoint.TrustedType] = (new[] { "text" }, new string[] { "writeMode" }, null),   // the extension types at the focused element; it reads no element
+            [ApiEndpoint.TrustedKey] = (new[] { "key", "code", "vk" }, new string[] { }, null),    // one key press at the focused element
             [ApiEndpoint.Upload] = (new string[] { }, new string[] { "css", "xpath", "elementId", "gpalElements", "uploadPath", "uploadPaths" }, dict => true == dict.ContainsKey("css") || true == dict.ContainsKey("xpath") || true == dict.ContainsKey("elementId") || true == dict.ContainsKey("gpalElements")),
             [ApiEndpoint.WindowInnerHeight] = (new string[] { }, new string[] { }, null),
             [ApiEndpoint.WindowInnerWidth] = (new string[] { }, new string[] { }, null),
@@ -470,6 +472,21 @@ namespace GenerallyPositive
         {
             foreach (var key in openApiParamRules.Keys)
                 GPAL.PublishSimpleEvent(GPALEventType.INFO, key);
+
+            return this;
+        }
+
+        /// <summary>
+        /// Hands back the endpoints the loaded OpenAPI description offers, each as its verb and path without the leading
+        /// slash, such as GET api/basicstore/products. Empty when no description is loaded.
+        /// </summary>
+        /// <param name="endpoints">The endpoints</param>
+        /// <returns>Fluent interface to continue the workflow</returns>
+        public IAllowRESTEndpointDetails ListOpenAPIEndPoints(out List<string> endpoints)
+        {
+            endpoints = openApiParamRules.Keys.ToList();
+
+            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"The loaded OpenAPI description offers [{endpoints.Count}] endpoints", this, GPALObjectType.Other);
 
             return this;
         }

@@ -1,16 +1,89 @@
 # Changelog
 
-Every release of GPAL, GPAL.Image, GPAL.OCR and GPAL.PDF, newest first. GPAL.Image, GPAL.OCR and GPAL.PDF are released only when their own code changes.
+Every release of GPAL, GPAL.Image, GPAL.OCR, GPAL.PDF, GPAL.SQLite, GPAL.MySQL and GPAL.PostgreSQL, newest first. The add-on packages are released only when their own code changes.
 
 ## 2.0 (planned)
 
-Changes that would break a working program wait for 2.0. Everything below still works through 1.x.
+Members marked obsolete keep working through 1.x; 2.0 removes them.
 
 - Close(bool) is removed; call Close()
 - BrowserHelper.KillAllRunningProcesses(bool, IBrowser) is removed; call KillAllRunningProcesses(IBrowser)
 - WithServiceAccountKey(GoogleServiceAccountKey) is removed and GoogleServiceAccountKey is internal; pass the key file
 - ScrollElementVertical and ScrollElementHorizontal are removed; call ScrollVertical and ScrollHorizontal
-- Check() on GPAL.Network.Certificate, Ping and Port is removed; call CheckCertificate(), Ping() and CheckPort()
+- Check(), Check(out) and LastResult on GPAL.Network.Certificate, Ping and Port are removed; call CheckCertificate(out), Ping(out) and CheckPort(out)
+- RunCommand(), RunCommand(out string) and LastExitCode on GPAL.Network.SSH are removed; call RunCommand(out CommandResult)
+- JavaScriptResultStr and JavaScriptResultObj are removed; call WithScript(js) then ExecuteJavaScriptStr(out) or ExecuteJavaScriptObj(out)
+- GPAL.Mail Sent and LastError are removed; call Send(out MailResult) or Receive(out MailResult)
+
+## 1.4.0
+
+### GPAL
+
+#### Added
+
+- GPAL.Database works with SQLite, MySQL and PostgreSQL as well as SQL Server; WithDatabaseType picks one, and each needs its package
+- Database Open() keeps one connection for every call until Close()
+- Database AsOutput and WithReturnValue hand back a stored procedure's output parameters and return value
+- Database WithKeyColumn lets Update and Delete build their own statement from the table and parameters
+- RenderTo gathers input into one file: the converter as an HTML report, PDF, markdown or text table, the browser from its selected elements, and GPAL.PDF joining PDFs and pictures
+- WithTrusted on a selector, and the OttoMagicTrusted engine, make clicks, fills and keys trusted input under OttoMagic
+- Results by out: SSH RunCommand, RESTClient ListOpenAPIEndPoints, Browser ExecuteJavaScriptStr and ExecuteJavaScriptObj, Mail Send and Receive, YouTube Upload, ReplaceVideo and CreatePlaylist, and a received mail's SaveTo
+- Gherkin But
+
+#### Changed
+
+- Execute closes its connection when done, as reads do; use Open() to carry a temp table or session from one call to the next
+- On SQLite, MySQL and PostgreSQL, Execute(out List<int>) gives the rows each write changed
+- A database given a server name and no WithDatabaseType connects to SQL Server
+- Column names set in code overrule the names read in, in every output
+- PrintToPDF keeps an element's own look on every engine; an element not found prints nothing and takes no file name
+- YouTube Upload(file), ReplaceVideo(file), CreatePlaylist() and WaitForCompletion(), Credentials FetchAccessToken(out) and GetOtpCode(out), and a received mail's SaveTo(folder) keep the chain going; results come by out
+- WithPageOrientation, WithSitemap, WithCallFilter, WithTokensFrom and WithPages lead on to the calls they set up
+- A browser that closes during a workflow is reported once and the steps after it are skipped at once; it no longer ends the program on Puppeteer or Selenium
+- A program that uses GPAL deploys about a third fewer files
+- SQL Server sign-in with Microsoft Entra ID needs the Microsoft.Data.SqlClient.Extensions.Azure package added to the program
+- A .NET Framework 4.8 program must deploy the .exe.config its build makes; an older one stops Microsoft.Bcl.AsyncInterfaces from loading
+
+#### Fixed
+
+- Database writes send WithParameterName parameters, a grid read no longer adds its columns to the parameters, and converting a database writes every row under the columns read
+- Gherkin When leads on to Then, and Given takes And
+- NewTab and CloseTab keep to the right tab when another tab closes, and CloseTab on the last tab skips the steps after it at once
+- SendKey after WithSelector types into the matched element on every engine; on Selenium a letter keycode types the lowercase letter, as on the others
+- FillInFrom replaces a field's text, AppendFrom adds after it and InsertFrom before it, on every engine and on fields a page manages itself; on a headless image match InsertFrom and AppendFrom go to the start and end, or where the click lands when the selector has an offset
+- LeftDoubleClick on Puppeteer double clicks again, modifier keys included
+- OttoMagic: MiddleClick and hidden-desktop fills are trusted input, a trusted click scrolls a covered element to the middle of the window and warns if it is still covered, and scripts left from an earlier session are cleared
+
+#### Deprecated
+
+- GPAL.Network Check(), Check(out) and LastResult; call CheckCertificate(out), Ping(out) and CheckPort(out)
+- GPAL.Network.SSH RunCommand(), RunCommand(out string) and LastExitCode; call RunCommand(out CommandResult)
+- Browser JavaScriptResultStr and JavaScriptResultObj; call WithScript(js) then ExecuteJavaScriptStr(out) or ExecuteJavaScriptObj(out)
+- GPAL.Mail Sent and LastError; call Send(out MailResult) or Receive(out MailResult)
+
+### GPAL.PDF
+
+#### Added
+
+- Writes PDFs for RenderTo with PDFium: joins PDFs, takes pages out of them, and makes pages from pictures
+
+### GPAL.SQLite
+
+#### Added
+
+- First release: SQLite for GPAL.Database, with Microsoft.Data.Sqlite; register it once at startup with GPALSQLite.Register()
+
+### GPAL.MySQL
+
+#### Added
+
+- First release: MySQL and MariaDB for GPAL.Database, with MySqlConnector; register it once at startup with GPALMySQL.Register()
+
+### GPAL.PostgreSQL
+
+#### Added
+
+- First release: PostgreSQL for GPAL.Database, with Npgsql; register it once at startup with GPALPostgreSQL.Register()
 
 ## 1.3.0
 

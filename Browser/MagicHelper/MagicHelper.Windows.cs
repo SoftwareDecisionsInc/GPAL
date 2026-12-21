@@ -154,6 +154,17 @@ namespace GenerallyPositive.Browser
         }
 
         /// <summary>
+        /// Whether the browser still has a tab, asked by its id. A tab whose first navigation becomes a download
+        /// closes itself.
+        /// </summary>
+        /// <param name="tabId">The tab's id, as NewTab gave it</param>
+        /// <returns>True when the tab is still open</returns>
+        internal bool TabExists(int tabId)
+        {
+            return 0 < Client.WithEndpoint(ApiEndpoint.TabCount).WithTabId(tabId).Execute<int>();
+        }
+
+        /// <summary>
         /// Switches to the next window
         /// <example>WindowTuple window = browser.MagicHelper.NextWindow();</example>
         /// </summary>

@@ -66,8 +66,10 @@ namespace GenerallyPositive.Browser
         int CurrentTabIdx { [Data(Description = "Index of the currently active browser tab/window", Submenu = "Browser State")] get; }
         string CurrentUrl { [Data(Description = "The URL of the page currently loaded in the browser", Submenu = "Browser State")] get; }
         string BrowserVersion { [Data(Description = "The version of the browser being automated", Submenu = "Browser State")] get; }
-        object JavaScriptResultObj { [Data(Description = "The result object returned by the most recent ExecuteJavaScriptObj call", Submenu = "Browser State")] get; }
-        string JavaScriptResultStr { [Data(Description = "The result string returned by the most recent ExecuteJavaScriptStr call", Submenu = "Browser State")] get; }
+        [Obsolete("Use WithScript(js).ExecuteJavaScriptStr(out string) or ExecuteJavaScriptObj(out object). Removed in 2.0.")]
+        object JavaScriptResultObj { get; }
+        [Obsolete("Use WithScript(js).ExecuteJavaScriptStr(out string) or ExecuteJavaScriptObj(out object). Removed in 2.0.")]
+        string JavaScriptResultStr { get; }
         PuppeteerCommunicator PuppeteerCommunicator { [Data(Description = "Communicator used to send/receive messages to the Puppeteer engine for this Browser", Submenu = "Engines")] get; }
         IPuppeteerClient PuppeteerClient { [Data(Description = "The Puppeteer client used to issue commands when this Browser is using the Puppeteer engine", Submenu = "Engines")] get; }
         int ServerResponseCode { [Data(Description = "HTTP status code of the most recent page navigation/response", Submenu = "Browser State")] get; set; } // CAVEAT: public set: MagicHelper sets it through IBrowser, so the interface carries the setter
@@ -353,34 +355,34 @@ namespace GenerallyPositive.Browser
         IAllowBrowserActionOrAnySelector FillInFrom(string textToUse);
         [Data(Description = "Append to the end text from a string", Submenu = "Fill In")]
         IAllowBrowserActionOrAnySelector AppendFrom(string textToUse);
-        [Data(Description = "Insert text (wherever the cursor is) from a string", Submenu = "Fill In")]
+        [Data(Description = "Insert text at the start of the field from a string", Submenu = "Fill In")]
         IAllowBrowserActionOrAnySelector InsertFrom(string textToUse);
 
         [Data(Description = "Fill in [overwrite] text from the clipboard, in the form GetClipboard named", Submenu = "Fill In")]
         IAllowBrowserActionOrAnySelector FillInFrom(IAllowClipboardInto clipboard);
         [Data(Description = "Append to the end text from the clipboard, in the form GetClipboard named", Submenu = "Fill In")]
         IAllowBrowserActionOrAnySelector AppendFrom(IAllowClipboardInto clipboard);
-        [Data(Description = "Insert text (wherever the cursor is) from the clipboard, in the form GetClipboard named", Submenu = "Fill In")]
+        [Data(Description = "Insert text at the start of the field from the clipboard, in the form GetClipboard named", Submenu = "Fill In")]
         IAllowBrowserActionOrAnySelector InsertFrom(IAllowClipboardInto clipboard);
 
         [Data(Description = "Fill in [overwrite] text from a file. CSV values per line takenized for each input selector", Submenu = "Fill In")]
         IAllowBrowserActionOrAnySelector FillInFrom(GPALFile inputFile);
         [Data(Description = "Append to the end text from a file. CSV values per line takenized for each input selector", Submenu = "Fill In")]
         IAllowBrowserActionOrAnySelector AppendFrom(GPALFile inputFile);
-        [Data(Description = "Insert text (wherever the cursor is) from a file. CSV values per line takenized for each input selector", Submenu = "Fill In")]
+        [Data(Description = "Insert text at the start of the field from a file. CSV values per line takenized for each input selector", Submenu = "Fill In")]
         IAllowBrowserActionOrAnySelector InsertFrom(GPALFile inputFile);
 
         [Data(Description = "Fill in [overwrite] text from a database query. Tokenized by each column per input per row", Submenu = "Fill In")]
         IAllowBrowserActionOrAnySelector FillInFrom(GPALDatabase inpuDatabase);
         [Data(Description = "Append to the end text from a database query. Tokenized by each column per input per row", Submenu = "Fill In")]
         IAllowBrowserActionOrAnySelector AppendFrom(GPALDatabase inpuDatabase);
-        [Data(Description = "Insert text (wherever the cursor is) from a database query. Tokenized by each column per input per row", Submenu = "Fill In")]
+        [Data(Description = "Insert text at the start of the field from a database query. Tokenized by each column per input per row", Submenu = "Fill In")]
         IAllowBrowserActionOrAnySelector InsertFrom(GPALDatabase inpuDatabase);
         [Data(Description = "Fill in [overwrite] text from a data grid. Tokenized List<List<string>> each string per input per list entry", Submenu = "Fill In")]
         IAllowBrowserActionOrAnySelector FillInFrom(IGPALGrid<string> inputGrid);
         [Data(Description = "Append to the end  text from a data grid. Tokenized List<List<string>> each string per input per list entry", Submenu = "Fill In")]
         IAllowBrowserActionOrAnySelector AppendFrom(IGPALGrid<string> inputGrid);
-        [Data(Description = "Insert text (wherever the cursor is) from a data grid. Tokenized List<List<string>> each string per input per list entry", Submenu = "Fill In")]
+        [Data(Description = "Insert text at the start of the field from a data grid. Tokenized List<List<string>> each string per input per list entry", Submenu = "Fill In")]
         IAllowBrowserActionOrAnySelector InsertFrom(IGPALGrid<string> inputGrid);
         [Data(Description = "Set the value of an input range element", Submenu = "Keyboard")]
         IAllowBrowserActionOrAnySelector SetRange(int rangeValue);
@@ -458,10 +460,19 @@ namespace GenerallyPositive.Browser
     }
     public interface IAllowExecuteJavaScript
     {
-        [Browser(Description = "Execute the supplied javascript in the browser and return an integer in browser.JavaScriptResultObj", Submenu = "Scripts")]
+        [Browser(Description = "Execute the supplied javascript in the browser. It hands back no result; WithScript then ExecuteJavaScriptObj(out) does", Submenu = "Scripts")]
         IAllowBrowserActionOrAnySelector ExecuteJavaScriptObj([JavaScript] string javascript);
-        [Browser(Description = "Execute the supplied javascript in the browser and return an integer in browser.JavaScriptResultStr", Submenu = "Scripts")]
+        [Browser(Description = "Execute the supplied javascript in the browser. It hands back no result; WithScript then ExecuteJavaScriptStr(out) does", Submenu = "Scripts")]
         IAllowBrowserActionOrAnySelector ExecuteJavaScriptStr([JavaScript] string javascript);
+        [Settings(Description = "The javascript the next ExecuteJavaScriptObj or ExecuteJavaScriptStr runs and hands the result back from", Submenu = "Scripts")]
+        IAllowExecuteJavaScriptResult WithScript([JavaScript] string javascript);
+    }
+    public interface IAllowExecuteJavaScriptResult
+    {
+        [Browser(Description = "Execute the javascript given with WithScript and hand back its result object", Submenu = "Scripts")]
+        IAllowBrowserActionOrAnySelector ExecuteJavaScriptObj(out object result);
+        [Browser(Description = "Execute the javascript given with WithScript and hand back its result as a string", Submenu = "Scripts")]
+        IAllowBrowserActionOrAnySelector ExecuteJavaScriptStr(out string result);
     }
     public interface IAllowDialogHandling
     {
@@ -494,8 +505,8 @@ namespace GenerallyPositive.Browser
         IAllowNetworkIdleSettings WithNetworkIdleTimeoutMs(int networkIdleTimeoutMs = 500);
         [Settings(Description = "Timeout to wait for network idle = true. Defauilt is 500 ms.", Submenu = "Waiting")]
         IAllowNetworkIdleSettings WithNetworkIdleMaxConnections(int maxConnections = 0);
-        [Settings(Description = "Duration to maintain network stats before pruning old data. Default is 10 seconds (10_000 ms).", Submenu = "Waiting")]
-        IAllowNetworkIdleSettings WithNetworkIdlePruneMs(int networkIdlePruneMs = 10_000);
+        [Settings(Description = "Duration to maintain network stats before pruning old data. Default is 3 seconds (3_000 ms).", Submenu = "Waiting")]
+        IAllowNetworkIdleSettings WithNetworkIdlePruneMs(int networkIdlePruneMs = 3_000);
 
     }
     #endregion <BaseInterfaces>
@@ -513,7 +524,15 @@ namespace GenerallyPositive.Browser
         [Selector(Description = "Add literal data to a grid when using .GetGrid")] IAllowAfterAnySelector WithSelector(string literalData);
         [Selector(Description = "Add literal data to a grid by invoking this function when using .GetGrid")] IAllowAfterAnySelector WithSelector(Func<string> dataFunction);
     }
-    public interface IAllowSiteMapOperations
+    // what WithSitemap leads to: the two calls that read the sitemap it names
+    public interface IAllowSiteMapUrls
+    {
+        [Action("Get the sitemap URLs as a List<string>")]
+        IAllowBrowserActionOrAnySelector GetSiteMapUrls(out List<string> sitemapXML);
+        [Action("Save the sitemap URLs to a file, format chosen by the file extension", Submenu = "Page")]
+        IAllowBrowserActionOrAnySelector SaveSiteMapUrls(GPALFile sitemapUrlsFile);
+    }
+    public interface IAllowSiteMapOperations : IAllowSiteMapUrls
     {
         [Action("Get the current page source", Submenu = "Page")]
         IAllowBrowserActionOrAnySelector GetPageSource(out string sitemapXML);
@@ -522,11 +541,7 @@ namespace GenerallyPositive.Browser
         [Action("Get the raw sitemap XML", Submenu = "Page")]
         IAllowBrowserActionOrAnySelector GetSiteMap(out string sitemapXML);
         [Settings(Description = "The sitemap the next GetSiteMapUrls or SaveSiteMapUrls reads, xml or html, gzipped or not, without going to it", Submenu = "Page")]
-        IAllowBrowserActionOrAnySelector WithSitemap(GPALUrl sitemapUrl);
-        [Action("Get the sitemap URLs as a List<string>")]
-        IAllowBrowserActionOrAnySelector GetSiteMapUrls(out List<string> sitemapXML);
-        [Action("Save the sitemap URLs to a file, format chosen by the file extension", Submenu = "Page")]
-        IAllowBrowserActionOrAnySelector SaveSiteMapUrls(GPALFile sitemapUrlsFile);
+        IAllowSiteMapUrls WithSitemap(GPALUrl sitemapUrl);
         [Action("Clear cached sitemap / LLM digest / hydration results, forcing the next Get/Save to refetch", Submenu = "Page")]
         IAllowBrowserActionOrAnySelector ClearResultCache();
         [Action("Get the current page source as an LLM digest")]
@@ -597,6 +612,7 @@ namespace GenerallyPositive.Browser
     public interface IAllowWithAllThatMatch { [Data(Description = "How many items per page to retrieve OR total items to retrieve. Defaults to int.MaxValue, get all items that match. If less than returns on a page, retrieve only rowCount, rows of results per page. If greater than the number of results on a page, this is the total number of results to return.", Submenu = "Grids")] IAllowAfterAnySelectorExceptWithAll WithAllThatMatch(int rowCount = int.MaxValue); }
     public interface IAllowWithHardware { IAllowAfterAnySelector WithHardware { [Settings(Description = "Use hardwre emulation to interact with this element", Submenu = "Engine")] get; } }
     public interface IAllowWithJavaScript { IAllowAfterAnySelector WithJavaScript { [Settings(Description = "Use javascript injection to interact with this element", Submenu = "Engine")] get; } }
+    public interface IAllowWithTrusted { IAllowAfterAnySelector WithTrusted { [Settings(Description = "Use trusted input to interact with this element [OttoMagic; Puppeteer and Selenium input already is]", Submenu = "Engine")] get; } }
     public interface IAllowWaitFor
     {
         [Wait(Description = "IF after an action is called, this is a sleep timer. If used after adding selectors (.WithSelector) [before calling an action], this is the time to wait to find elements for .WithSelectors before continuing the workflow (can cause to invoke CallIfNotFound handler)")]
@@ -619,8 +635,10 @@ namespace GenerallyPositive.Browser
     {
         [Fluent(Description = "Print each element named by .WithSelector to a PDF of its own, or the page when no selector is set. Each file comes from GPALFile.Next")]
         IAllowBrowserActionOrAnySelector PrintToPDF(GPALFile gpalFile);
-        [Fluent(Description = "Print orientation for PrintToPDF - use before calling PrintToPDF")]
-        IAllowBrowserActionOrAnySelector WithPageOrientation(PageOrientation pageOrientation);
+        [Fluent(Description = "Gather each element named by .WithSelector into one file, or the page when no selector is set, the format from the extension: a PDF with a page for each element, the HTML it prints from, markdown or text")]
+        IAllowBrowserActionOrAnySelector RenderTo(GPALFile gpalFile);
+        [Fluent(Description = "Print orientation for PrintToPDF and RenderTo - use before calling either")]
+        IAllowPrintDomElement WithPageOrientation(PageOrientation pageOrientation);
     }
     public interface IAllowCasting
     {
@@ -666,10 +684,11 @@ namespace GenerallyPositive.Browser
         , IAllowWithAllThatMatch
     { }
     /// <summary>
-    /// Calls available after .WithCallFilter; CaptureCallTemplate needs a filter, so it is only here.
+    /// Calls available after .WithCallFilter, which only filters what is recorded; CaptureCallTemplate needs a
+    /// filter, so it is only here.
     /// </summary>
     public interface IAllowCallTemplate
-        : IAllowBrowserActionOrAnySelector
+        : IAllowCaptureCallActions
     {
         [Action(Description = "Wait for the page to make a matching call and hand it back as a request ready to issue", Submenu = "Calls")]
         IAllowBrowserActionOrAnySelector CaptureCallTemplate(out GPALRequest template);
@@ -701,6 +720,7 @@ namespace GenerallyPositive.Browser
         , IAllowSiteMapOperations
         , IAllowCasting
         , IAllowFetch
+        , IAllowCaptureCalls
         , IAllowWithTokensFrom
         , IAllowClicks
     { }
@@ -708,12 +728,19 @@ namespace GenerallyPositive.Browser
     {
         [Fluent(Description = "Issue an API request from inside the page, so it carries the session the browser already earned: its cookies, TLS fingerprint, header order and any anti-bot clearance. Honors .WithPages and .WithTokensFrom. The response bodies are handed back with .SaveTo(ref string)")]
         IAllowWithHeaderOrFileActions Fetch(GPALRequest request);
+    }
+    public interface IAllowCaptureCallActions
+    {
         [Action(Description = "Record what the page asks for, so an endpoint can be read off a site", Submenu = "Calls")]
         IAllowBrowserActionOrAnySelector CaptureCalls(bool capture = true);
         [Action(Description = "Record what the page asks for and hand back everything recorded so far", Submenu = "Calls")]
         IAllowBrowserActionOrAnySelector CaptureCalls(out List<GPALCall> calls);
         [Action(Description = "Forget everything recorded so far, so what comes next is what happens next", Submenu = "Calls")]
         IAllowBrowserActionOrAnySelector ClearCapturedCalls();
+    }
+    public interface IAllowCaptureCalls
+        : IAllowCaptureCallActions
+    {
         [Settings(Description = "Only record calls whose url holds this", Submenu = "Calls")]
         IAllowCallTemplate WithCallFilter(string urlFragment);
     }
@@ -776,6 +803,7 @@ namespace GenerallyPositive.Browser
         , IAllowWithAllThatMatch
         , IAllowWithHardware
         , IAllowWithJavaScript
+        , IAllowWithTrusted
         , IAllowWaitFor
         , IAllowCallBack
         , IAllowClicks
@@ -793,6 +821,7 @@ namespace GenerallyPositive.Browser
         , IAllowAnySelector
         , IAllowWithHardware
         , IAllowWithJavaScript
+        , IAllowWithTrusted
         , IAllowWaitFor
         , IAllowCallBack
         , IAllowClicks
@@ -814,6 +843,7 @@ namespace GenerallyPositive.Browser
         , IAllowGetGrid
         , IAllowWithHardware
         , IAllowWithJavaScript
+        , IAllowWithTrusted
     { }
     public interface IAllowWithHeaderOrFileActions
         : IAllowWithHeader
@@ -894,7 +924,7 @@ namespace GenerallyPositive.Browser
         IAllowElementSettingsAndActions RightClick(IGPALElement webElement);
         [Data(Description = "Fill in [overwrite] text from a string")]
         IAllowElementSettingsAndActions FillInFrom(string textToUse);
-        [Data(Description = "Insert text (wherever the cursor is) from a string")]
+        [Data(Description = "Insert text at the start of the field from a string")]
         IAllowElementSettingsAndActions InsertFrom(string textToUse);
         [Data(Description = "Append to the end text from a string")]
         IAllowElementSettingsAndActions AppendFrom(string textToUse);

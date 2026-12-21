@@ -607,6 +607,21 @@ namespace GenerallyPositive
             }
         }
         /// <summary>
+        /// Interact with this element using trusted input: under OttoMagic, clicks, fills and keys go through the
+        /// browser's own input pipeline, as a person's would. Puppeteer and Selenium use their own input, which is already
+        /// trusted.
+        /// </summary>
+        /// <returns>Fluent interface to define the selector more</returns>
+        public IAllowSelectorSettings WithTrusted
+        {
+            get
+            {
+                SelectorSettings.InteractionType = InteractionType.Trusted;
+                SelectorSettings.RequestedInteractionType = InteractionType.Trusted;
+                return this;
+            }
+        }
+        /// <summary>
         /// Interact with this element using Selenium [default].
         /// </summary>
         /// <returns>Fluent interface to define the selector more</returns>

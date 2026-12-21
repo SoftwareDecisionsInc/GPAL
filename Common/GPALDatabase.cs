@@ -17,6 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive
@@ -182,8 +183,11 @@ namespace GenerallyPositive
                 {
                     try
                     {
-                        DatabaseHelper.OpenConnection(DatabaseSettings);
-                        DatabaseSettings.SqlTransaction = DatabaseSettings.Connection.BeginTransaction();
+                        // a connection that did not open has already published why
+                        System.Data.Common.DbConnection connection = DatabaseHelper.OpenConnection(DatabaseSettings);
+
+                        if (null != connection && System.Data.ConnectionState.Open == connection.State)
+                            DatabaseSettings.SqlTransaction = connection.BeginTransaction();
                     }
                     catch (Exception ex)
                     {
@@ -202,9 +206,8 @@ namespace GenerallyPositive
         {
             get
             {
-                DatabaseSettings.SqlTransaction?.Rollback();
-                DatabaseSettings.SqlTransaction = null;
-                DatabaseHelper.CloseEverything(DatabaseSettings);
+                DatabaseHelper.RollBack(DatabaseSettings, false);
+                DatabaseHelper.Close(DatabaseSettings);
                 return this;
             }
         }
@@ -213,9 +216,18 @@ namespace GenerallyPositive
         {
             get
             {
-                DatabaseSettings.SqlTransaction?.Commit();
-                DatabaseSettings.SqlTransaction = null;
-                DatabaseHelper.CloseEverything(DatabaseSettings);
+                try
+                {
+                    DatabaseSettings.SqlTransaction?.Commit();
+                    DatabaseSettings.SqlTransaction = null;
+                }
+                catch (Exception ex)
+                {
+                    // the failure rolls back what it can and lets the transaction go
+                    DatabaseHelper.RecordFailure(DatabaseSettings, ex, $"Unable to commit the transaction on [{DatabaseSettings.DatabaseName}]", null, null, -1);
+                }
+
+                DatabaseHelper.Close(DatabaseSettings);
                 return this;
             }
         }
@@ -285,6 +297,60 @@ namespace GenerallyPositive
             return this;
         }
         /// <summary>
+        /// Hands back the stored procedure's return value, filled in each time it runs. SQL Server only: MySQL and
+        /// PostgreSQL procedures have none, and a run there publishes that it stays empty.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// GPAL.Database
+        ///     .WithStoredProcedure("CloseMonth")
+        ///     .WithDatetimeParameter("month")
+        ///     .WithReturnValue(out DatabaseOutput returned)
+        ///     .ToGPALObject()
+        ///     .WithParameter("2026-12-01")
+        ///     .Execute(out int rowsChanged);
+        /// </code>
+        /// </example>
+        /// <param name="returnValue">Receives the return value; its Value is null until the procedure runs</param>
+        /// <returns>Fluent interface to define more database settings</returns>
+        public IAllowDatabaseSettings WithReturnValue(out DatabaseOutput returnValue)
+        {
+            DatabaseSettings.ReturnValue = new DatabaseOutput("RETURN");
+
+            returnValue = DatabaseSettings.ReturnValue;
+            return this;
+        }
+        /// <summary>
+        /// Hands back the value the stored procedure gives through the last parameter named, filled in each time it
+        /// runs. A value given for the parameter goes in as well, as INOUT.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// GPAL.Database
+        ///     .WithStoredProcedure("CloseMonth")
+        ///     .WithDatetimeParameter("month")
+        ///     .WithIntegerParameter("rowsMoved").AsOutput(out DatabaseOutput rowsMoved)
+        ///     .ToGPALObject()
+        ///     .WithParameter("2026-12-01")
+        ///     .Execute(out int rowsChanged);
+        /// </code>
+        /// </example>
+        /// <param name="output">Receives the output; its Value is null until the procedure runs</param>
+        /// <returns>Fluent interface to define more database settings</returns>
+        public IAllowDatabaseSettings AsOutput(out DatabaseOutput output)
+        {
+            output = new DatabaseOutput(lastDatabaseColumn?.ColumnName);
+
+            if (null == lastDatabaseColumn)
+                GPAL.PublishSimpleEvent(GPALEventType.ERROR,
+                    "No parameter to hand a value back through. Define one first, with .WithIntegerParameter or another of the parameter calls",
+                    this, GPALObjectType.Database);
+            else
+                lastDatabaseColumn.Output = output;
+
+            return this;
+        }
+        /// <summary>
         /// Add a parameter name to the parameter names list.<br/>
         /// CAVEAT: a parameter added by name carries no type; its value is sent as text and the server converts it
         /// </summary>
@@ -320,7 +386,7 @@ namespace GenerallyPositive
         /// <returns>Fluent interface to define more database settings</returns>
         public IAllowParametersAndActions WithParameterGrid(IGPALGrid<string> parametersGrid)
         {
-            // the grid is the whole set: values added before it do not go out; a write from a grid with no rows runs nothing, and a read runs with no parameters
+            // the grid is the whole set: values added before it do not go out; a write from a grid with no rows runs nothing, and a read runs with no values, sending only its outputs
             DatabaseSettings.ParametersGrid = parametersGrid;
             DatabaseSettings.ParametersList = new List<string>();
             DatabaseSettings.ParametersUsedAt = null;
@@ -349,7 +415,8 @@ namespace GenerallyPositive
 
         /// <summary>
         /// Set the type of database GPAL is interacting with.<br/>
-        /// Currently only SQL Server is supported. (Do not need to specify)
+        /// SQL Server is built in, and is used when no type is set. SQLite, MySQL and PostgreSQL need the GPAL.SQLite,
+        /// GPAL.MySQL and GPAL.PostgreSQL packages, each registered once at startup, such as GPALSQLite.Register().
         /// </summary>
         /// <example>
         /// <code>
@@ -362,7 +429,7 @@ namespace GenerallyPositive
         ///     .WithRowCount(4);
         /// </code>
         /// </example>
-        /// <param name="databaseType">The database type. SQLServer is the only one GPAL speaks.</param>
+        /// <param name="databaseType">The database type: SQLServer, SQLite, MySQL or PostgreSQL</param>
         /// <returns>Fluent interface to define more database settings</returns>
         public IAllowDatabaseSettings WithDatabaseType(Enums.DatabaseType databaseType)
         {
@@ -434,6 +501,31 @@ namespace GenerallyPositive
             return this;
         }
         /// <summary>
+        /// Names a column Update and Delete match rows on. With a table name and parameters and no sql of their own,
+        /// Update sets every parameter that is not a key column, and Delete removes the rows whose key columns match.
+        /// Name each column of a key made of several. A key column is also one of the parameters.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// GPAL.Database
+        ///     .WithTableName("Orders")
+        ///     .WithIntegerParameter("OrderId")
+        ///     .WithVarCharParameter("Status").WithParameterLength(20)
+        ///     .WithKeyColumn("OrderId")
+        ///     .ToGPALObject()
+        ///     .Update
+        ///     .Using(changedOrders)
+        ///     .Execute(out int updated);
+        /// </code>
+        /// </example>
+        /// <param name="keyColumn">The column's name, as its parameter is named</param>
+        /// <returns>Fluent interface to define more database settings</returns>
+        public IAllowDatabaseSettings WithKeyColumn(string keyColumn)
+        {
+            DatabaseSettings.KeyColumns.Add(keyColumn);
+            return this;
+        }
+        /// <summary>
         /// Sets how long a command can run. Default is the provider's (30 seconds for SQL Server).
         /// </summary>
         /// <example>
@@ -450,8 +542,37 @@ namespace GenerallyPositive
         }
 
         /// <summary>
-        /// Closes the connection and rolls back a transaction still open on it. The database can be used again
-        /// afterwards: the next action opens a new connection from the same settings.
+        /// Keeps one connection open for every call on this database until <see cref="Close"/>, like a query window
+        /// with its own session, so a temp table, a session variable or a SQLite in-memory database carries from one
+        /// call to the next. Without it each call opens and closes its own connection. A statement that fails leaves it
+        /// open; if the server drops it, the next call opens a new session and publishes a warning.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// IGPALDatabase trades = GPAL.Database
+        ///     .WithDatabaseType(DatabaseType.SQLite)
+        ///     .WithDatabaseName(":memory:")
+        ///     .ToGPALObject();
+        ///
+        /// trades.Open()
+        ///     .WithSQLCommand("create table staged (Name text)")
+        ///     .ToGPALObject()
+        ///     .Execute(out int made);
+        /// trades.WithSQLCommand("select count(*) from staged").ToGPALObject().SaveTo(out string count);
+        /// trades.Close();
+        /// </code>
+        /// </example>
+        /// <returns>Fluent interface to define more database settings</returns>
+        public IAllowDatabaseSettings Open()
+        {
+            DatabaseSettings.OpenedAt = DateTime.Now;
+            DatabaseHelper.OpenConnection(DatabaseSettings);
+            return this;
+        }
+
+        /// <summary>
+        /// Closes the connection, ends <see cref="Open"/>, and rolls back a transaction still open on it. The database
+        /// can be used again afterwards: the next action opens a new connection from the same settings.
         /// </summary>
         /// <returns>Fluent interface to define more database settings</returns>
         public IAllowDatabaseSettings Close()
@@ -495,7 +616,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="parameterName">The parameter name, which is how the sql refers to it: @name</param>
         /// <returns>Fluent interface to define more database settings</returns>
-        public IAllowDatabaseSettings WithDatetimeParameter(string parameterName)
+        public IAllowOutputAndSettings WithDatetimeParameter(string parameterName)
         {
             DatabaseSettings.DatabaseColumn databaseColumn = new DatabaseSettings.DatabaseColumn(parameterName, System.Data.SqlDbType.DateTime);
             lastDatabaseColumn = databaseColumn;
@@ -507,7 +628,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="parameterName">The parameter name, which is how the sql refers to it: @name</param>
         /// <returns>Fluent interface to define more database settings</returns>
-        public IAllowDatabaseSettings WithTimeParameter(string parameterName)
+        public IAllowOutputAndSettings WithTimeParameter(string parameterName)
         {
             DatabaseSettings.DatabaseColumn databaseColumn = new DatabaseSettings.DatabaseColumn(parameterName, System.Data.SqlDbType.Time);
             lastDatabaseColumn = databaseColumn;
@@ -519,7 +640,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="parameterName">The parameter name, which is how the sql refers to it: @name</param>
         /// <returns>Fluent interface to define more database settings</returns>
-        public IAllowDatabaseSettings WithTimestampParameter(string parameterName)
+        public IAllowOutputAndSettings WithTimestampParameter(string parameterName)
         {
             DatabaseSettings.DatabaseColumn databaseColumn = new DatabaseSettings.DatabaseColumn(parameterName, System.Data.SqlDbType.Timestamp);
             lastDatabaseColumn = databaseColumn;
@@ -543,7 +664,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="parameterName">The parameter name, which is how the sql refers to it: @name</param>
         /// <returns>Fluent interface to define more database settings</returns>
-        public IAllowDatabaseSettings WithFloatParameter(string parameterName)
+        public IAllowOutputAndSettings WithFloatParameter(string parameterName)
         {
             DatabaseSettings.DatabaseColumn databaseColumn = new DatabaseSettings.DatabaseColumn(parameterName, System.Data.SqlDbType.Float);
             lastDatabaseColumn = databaseColumn;
@@ -567,7 +688,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="parameterName">The parameter name, which is how the sql refers to it: @name</param>
         /// <returns>Fluent interface to define more database settings</returns>
-        public IAllowDatabaseSettings WithIntegerParameter(string parameterName)
+        public IAllowOutputAndSettings WithIntegerParameter(string parameterName)
         {
             DatabaseSettings.DatabaseColumn databaseColumn = new DatabaseSettings.DatabaseColumn(parameterName, System.Data.SqlDbType.Int);
             lastDatabaseColumn = databaseColumn;
@@ -579,7 +700,7 @@ namespace GenerallyPositive
         /// </summary>
         /// <param name="parameterName">The parameter name, which is how the sql refers to it: @name</param>
         /// <returns>Fluent interface to define more database settings</returns>
-        public IAllowDatabaseSettings WithMoneyParameter(string parameterName)
+        public IAllowOutputAndSettings WithMoneyParameter(string parameterName)
         {
             DatabaseSettings.DatabaseColumn databaseColumn = new DatabaseSettings.DatabaseColumn(parameterName, System.Data.SqlDbType.Money);
             lastDatabaseColumn = databaseColumn;
@@ -658,7 +779,7 @@ namespace GenerallyPositive
             DatabaseSettings.ColumnList.Add(databaseColumn);
             return this;
         }
-        public IAllowDatabaseSettings WithParameterLength(int length)
+        public IAllowOutputAndSettings WithParameterLength(int length)
         {
             if (true == NamedAColumn("length"))
                 lastDatabaseColumn.ColumnLength = length;
@@ -727,7 +848,7 @@ namespace GenerallyPositive
         }
         public IAllowDatabaseExecute Using(IGPALGrid<string> parametersGrid)
         {
-            // the grid is the whole set: values added before it do not go out; a write from a grid with no rows runs nothing, and a read runs with no parameters
+            // the grid is the whole set: values added before it do not go out; a write from a grid with no rows runs nothing, and a read runs with no values, sending only its outputs
             DatabaseSettings.ParametersGrid = parametersGrid;
             DatabaseSettings.ParametersList = new List<string>();
             DatabaseSettings.ParametersUsedAt = null;
@@ -741,6 +862,11 @@ namespace GenerallyPositive
             DatabaseSettings.ParametersGrid = parametersGrid;
             DatabaseSettings.ParametersList = new List<string>();
             DatabaseSettings.ParametersUsedAt = null;
+
+            // the table's columns replace the parameters, and a column named as an output keeps handing its value back
+            foreach (DatabaseSettings.DatabaseColumn column in columns)
+                column.Output = DatabaseSettings.ColumnList.FirstOrDefault(old => string.Equals(old.ColumnName, column.ColumnName, StringComparison.OrdinalIgnoreCase))?.Output;
+
             DatabaseSettings.ColumnList = columns;
             return this;
         }
