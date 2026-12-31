@@ -307,10 +307,12 @@ namespace GenerallyPositive
             // the mask and the handler.
             bool toExceptionChannel = null != ex || true == gPALEventType.HasFlag(GPALEventType.EXCEPTION);
 
-            // Check only the handler for this event's channel.
-            bool handlerWants = true == toExceptionChannel
-                              ? null != ExceptionHandler && gpalSettings.ExceptionHandlerEvents.HasFlag(gPALEventType)
-                              : null != InformationHandler && gpalSettings.InformationHandlerEvents.HasFlag(gPALEventType);
+            // Check only the handler for this event's channel. An event a handler publishes goes only to the console,
+            // the debug output, the control and the loggers.
+            bool handlerWants = false == inEventHandler
+                              && (true == toExceptionChannel
+                                  ? null != ExceptionHandler && gpalSettings.ExceptionHandlerEvents.HasFlag(gPALEventType)
+                                  : null != InformationHandler && gpalSettings.InformationHandlerEvents.HasFlag(gPALEventType));
             bool consoleWants = true == GPAL.PublishToConsole && gpalSettings.ConsoleEvents.HasFlag(gPALEventType);
             bool debugWants = true == GPAL.PublishToDebug && gpalSettings.DebugEvents.HasFlag(gPALEventType);
             bool controlWants = null != GPAL.PublishControl && gpalSettings.ControlEvents.HasFlag(gPALEventType);
@@ -390,10 +392,19 @@ namespace GenerallyPositive
                 // Same mask as the early-out above
                 if (true == handlerWants)
                 {
-                    if (true == toExceptionChannel)
-                        ExceptionHandler?.Invoke(gPALObject, args);
-                    else
-                        InformationHandler?.Invoke(gPALObject, args);
+                    inEventHandler = true;
+
+                    try
+                    {
+                        if (true == toExceptionChannel)
+                            ExceptionHandler?.Invoke(gPALObject, args);
+                        else
+                            InformationHandler?.Invoke(gPALObject, args);
+                    }
+                    finally
+                    {
+                        inEventHandler = false;
+                    }
                 }
 
                 if (true == controlWants)

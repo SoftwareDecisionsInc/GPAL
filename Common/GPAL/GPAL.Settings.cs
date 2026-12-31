@@ -118,6 +118,17 @@ namespace GenerallyPositive
             }
         }
         /// <summary>
+        /// A copy of the list of applications made so far, since concurrent workflows change it.
+        /// </summary>
+        internal static List<Application.Application> Applications
+        {
+            get
+            {
+                lock (ApplicationList)
+                    return ApplicationList.ToList();
+            }
+        }
+        /// <summary>
         /// Takes a closed browser off the list of open ones.
         /// </summary>
         /// <param name="browser">The browser that closed</param>
@@ -353,8 +364,9 @@ namespace GenerallyPositive
         /// Automatically download and unzip the web driver that matches the version of the browser being run.
         /// The setting is kept in GPAL.yaml when GPAL.SaveSettings writes it, and that file is loaded on startup (or on demand with a path).
         /// this is set to false by default, if used with no parameter the default is true.<br/>
-        /// The driver is checked when the first browser launches, whatever its automation engine. Puppeteer and
-        /// OttoMagic start no driver, but it is kept current for when a Selenium engine runs.
+        /// The driver is checked when a browser launches, once for each driver folder and browser type, whatever its
+        /// automation engine. Puppeteer and OttoMagic start no driver, but it is kept current for when a Selenium
+        /// engine runs.
         /// </summary>
         /// <param name="trueFalse">Auto Update? [true]</param>
         /// <returns></returns>

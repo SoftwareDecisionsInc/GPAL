@@ -17,6 +17,8 @@
 //extern alias mUIA;
 // The HiddenDesktop property hides the static HiddenDesktop class, so the class is used through this alias. Browser
 // does the same.
+using System;
+using static GenerallyPositive.Enums;
 using Desktops = GenerallyPositive.Browser.HiddenDesktop;
 
 namespace GenerallyPositive.Application
@@ -85,17 +87,32 @@ namespace GenerallyPositive.Application
         /// Not a Windows virtual desktop. The real mouse and keyboard cannot reach it, so UIAutomation and messages sent
         /// to the program's window drive it: clicks, right clicks, hover, keys and menus work there, and a drag does
         /// not. Always launches a new copy. The desktop is released when the program closes.
-        /// When the workflow itself runs on a hidden desktop, false means that hidden desktop.
+        /// A program that does not call this opens on the desktop the workflow is on.
         /// </remarks>
         /// <example>
         /// <code>
         ///     GPAL.Application
-        ///         .WithHiddenDesktop(true)
+        ///         .WithHiddenDesktop()
         ///         .Open(@"C:\Windows\System32\notepad.exe");
         /// </code>
         /// </example>
-        /// <param name="hiddenDesktop">True [default] for its own desktop.<br/>False for the desktop the workflow is on.</param>
         /// <returns>Fluent interface to specify more Application settings or Open</returns>
+        public IAllowApplicationSettingsOrOpen WithHiddenDesktop()
+        {
+            ApplicationSettings.HiddenDesktop = true;
+            ApplicationSettings.HiddenDesktopOwned = true;
+
+            // With no name, the program gets its own uniquely named desktop. Programs given the same name share one.
+            ApplicationSettings.HiddenDesktopName = Desktops.NextName();
+
+            return this;
+        }
+        /// <summary>
+        /// True is <see cref="WithHiddenDesktop()"/>. False is the same as not calling it.
+        /// </summary>
+        /// <param name="hiddenDesktop">True for its own desktop.<br/>False for the desktop the workflow is on.</param>
+        /// <returns>Fluent interface to specify more Application settings or Open</returns>
+        [Obsolete("Use WithHiddenDesktop(). WithHiddenDesktop(bool) is removed in 2.0.")]
         public IAllowApplicationSettingsOrOpen WithHiddenDesktop(bool hiddenDesktop)
         {
             ApplicationSettings.HiddenDesktop = hiddenDesktop;
@@ -104,7 +121,7 @@ namespace GenerallyPositive.Application
             // With no name, the program gets its own uniquely named desktop. Programs given the same name share one.
             if (true == hiddenDesktop)
                 ApplicationSettings.HiddenDesktopName = Desktops.NextName();
-            // A workflow on a hidden desktop has no visible desktop, so false means its own desktop.
+            // A workflow on a hidden desktop has no visible desktop, so false means the desktop the workflow is on.
             else if (null != Desktops.ProcessDesktop)
             {
                 ApplicationSettings.HiddenDesktop = true;
@@ -115,7 +132,7 @@ namespace GenerallyPositive.Application
         }
         /// <summary>
         /// Run the program on the named Win32 desktop object. Programs naming the same desktop share it. Same rules as
-        /// <see cref="WithHiddenDesktop(bool)"/>.
+        /// <see cref="WithHiddenDesktop()"/>.
         /// </summary>
         /// <example>
         /// <code>
@@ -127,13 +144,19 @@ namespace GenerallyPositive.Application
         /// <returns>Fluent interface to specify more Application settings or Open</returns>
         public IAllowApplicationSettingsOrOpen WithHiddenDesktop(string desktopName)
         {
-            ApplicationSettings.HiddenDesktop = true;
-            ApplicationSettings.HiddenDesktopOwned = string.IsNullOrWhiteSpace(desktopName);
+            // Default is the desktop on the screen, so it is not a name for a hidden one
+            bool screenName = true == string.Equals("Default", desktopName?.Trim(), StringComparison.OrdinalIgnoreCase);
+            bool named = false == string.IsNullOrWhiteSpace(desktopName) && false == screenName;
 
-            // Calling this always means a hidden desktop. An empty name is the same as WithHiddenDesktop(true).
-            ApplicationSettings.HiddenDesktopName = true == string.IsNullOrWhiteSpace(desktopName)
-                                                  ? Desktops.NextName()
-                                                  : desktopName;
+            if (true == screenName)
+                GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"A hidden desktop cannot be named [{desktopName}], the desktop on the screen, so this application gets a hidden desktop of its own", this, GPALObjectType.Application);
+
+            ApplicationSettings.HiddenDesktop = true;
+            ApplicationSettings.HiddenDesktopOwned = false == named;
+
+            // A name is shared by everything that gives it. With no usable name the desktop is this application's own, as
+            // WithHiddenDesktop() makes it.
+            ApplicationSettings.HiddenDesktopName = true == named ? desktopName : Desktops.NextName();
 
             return this;
         }

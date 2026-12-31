@@ -3031,21 +3031,183 @@ namespace GenerallyPositive
 
             extracted.Add(target);
         }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 4)]
+        private struct FoundFile
+        {
+            public uint attributes;
+            public long created;
+            public long accessed;
+            public long written;
+            public uint sizeHigh;
+            public uint sizeLow;
+            public uint reparseTag;
+            public uint reserved;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string name;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string shortName;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr FindFirstFile(string lpFileName, out FoundFile lpFindFileData);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool FindClose(IntPtr hFindFile);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string lpFileName, uint dwDesiredAccess, FileShare dwShareMode, IntPtr lpSecurityAttributes, FileMode dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern int GetFinalPathNameByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle hFile, StringBuilder lpszFilePath, int cchFilePath, int dwFlags);
+
         /// <summary>
-        /// The files SaveTo packs and the name each has inside the archive. A file goes in at the top under its own name;
+        /// True when a folder is a junction or a symbolic link. A folder a file syncing program marks as its own is
+        /// not one, and neither is a folder Windows gives no answer for.
+        /// </summary>
+        /// <param name="folder">The folder</param>
+        /// <returns>True for a junction or a symbolic link</returns>
+        internal static bool IsLink(string folder)
+        {
+            const uint reparsePoint = 0x400;
+            const uint junction = 0xA0000003;
+            const uint symbolicLink = 0xA000000C;
+
+            bool retVal = false;
+            IntPtr search = FindFirstFile(LongPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), out FoundFile found);
+
+            if (new IntPtr(-1) != search)
+            {
+                retVal = 0 != (found.attributes & reparsePoint) && (junction == found.reparseTag || symbolicLink == found.reparseTag);
+                FindClose(search);
+            }
+
+            return retVal;
+        }
+        /// <summary>
+        /// The folder a path ends at once every junction and symbolic link in it is followed, as Windows names it, and
+        /// the full path as given when Windows will not open the folder.
+        /// </summary>
+        /// <param name="folder">The folder</param>
+        /// <returns>The path of the folder itself</returns>
+        internal static string RealPath(string folder)
+        {
+            const uint backupSemantics = 0x02000000;
+
+            string retVal = Path.GetFullPath(folder);
+
+            using (Microsoft.Win32.SafeHandles.SafeFileHandle handle = CreateFile(LongPath(retVal), 0, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, backupSemantics, IntPtr.Zero))
+            {
+                StringBuilder path = new StringBuilder(32768);
+
+                if (false == handle.IsInvalid && 0 < GetFinalPathNameByHandle(handle, path, path.Capacity, 0))
+                    retVal = path.ToString();
+            }
+
+            return retVal;
+        }
+        /// <summary>
+        /// The files in a folder and in the folders below it whose names match a pattern. A folder that is a junction
+        /// or a symbolic link is gone into only when links are followed. Then each folder is gone into once, however
+        /// many links lead to it, and the folders themselves come before what the links point to, so a folder a link
+        /// also leads to keeps its own path. A folder that cannot be read is published, and the files of the others
+        /// are still found.
+        /// </summary>
+        /// <param name="folder">The folder to look in</param>
+        /// <param name="pattern">The wildcard pattern a file's name has to match</param>
+        /// <param name="links">True to go into junctions and symbolic links</param>
+        /// <returns>The matching files</returns>
+        internal static List<string> FilesUnder(string folder, string pattern, bool links)
+        {
+            List<string> found = new List<string>();
+            HashSet<string> entered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Queue<string> waiting = new Queue<string>();
+
+            waiting.Enqueue(folder);
+
+            // the first folder, then each link met on the way, in the order met
+            while (0 < waiting.Count)
+            {
+                string next = waiting.Dequeue();
+
+                if (false == links || true == entered.Add(RealPath(next)))
+                    found.AddRange(FilesIn(next, pattern, links, entered, waiting));
+            }
+
+            return found;
+        }
+        /// <summary>
+        /// The files in one folder and in the folders below it that are not junctions or symbolic links. Those are
+        /// put in the queue when links are followed, and left alone when not.
+        /// </summary>
+        /// <param name="folder">The folder to look in</param>
+        /// <param name="pattern">The wildcard pattern a file's name has to match</param>
+        /// <param name="links">True when junctions and symbolic links are followed</param>
+        /// <param name="entered">The folders gone into so far when links are followed, each by the path of the folder itself</param>
+        /// <param name="waiting">The junctions and symbolic links met and not yet gone into</param>
+        /// <returns>The matching files</returns>
+        private static List<string> FilesIn(string folder, string pattern, bool links, HashSet<string> entered, Queue<string> waiting)
+        {
+            List<string> found = new List<string>();
+
+            try
+            {
+                found.AddRange(Directory.GetFiles(folder, pattern));
+
+                foreach (string below in Directory.GetDirectories(folder))
+                {
+                    bool link = IsLink(below);
+
+                    if (true == link && true == links)
+                        waiting.Enqueue(below);
+                    else if (false == link && (false == links || true == entered.Add(RealPath(below))))
+                        found.AddRange(FilesIn(below, pattern, links, entered, waiting));
+                }
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException)
+            {
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{folder}] could not be read, so files in it or below it were left out");
+            }
+
+            return found;
+        }
+        /// <summary>
+        /// A full path in the form Windows takes at any length.
+        /// </summary>
+        /// <param name="path">A path</param>
+        /// <returns>The full path with the long path prefix</returns>
+        private static string LongPath(string path)
+        {
+            string full = Path.GetFullPath(path);
+
+            return true == full.StartsWith(@"\\?\") ? full : true == full.StartsWith(@"\\") ? @"\\?\UNC\" + full.Substring(2) : @"\\?\" + full;
+        }
+        /// <summary>
+        /// The path a file has under a folder it is in or below.
+        /// </summary>
+        /// <param name="file">The file</param>
+        /// <param name="folder">A folder the file is in or below</param>
+        /// <returns>The file's path under the folder</returns>
+        internal static string NameUnder(string file, string folder)
+        {
+            return Path.GetFullPath(file).Substring((Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar).Length);
+        }
+        /// <summary>
+        /// The files SaveTo packs and the name each has inside the archive. A file goes in at the top under its own name,
+        /// and one a wildcard matched with WithSubfolders on at its path under the wildcard's folder;
         /// a folder goes in whole, everything under it at its path inside the folder, so the folder's contents are the
         /// top of the archive. A folder saved into itself leaves out the archive being written and the ones earlier runs
         /// numbered from the same name; a file named on its own always goes in.
         /// </summary>
         /// <param name="sources">Files and folders</param>
         /// <param name="requested">The archive's name before any numbering</param>
+        /// <param name="foundUnder">The places in sources of the files a wildcard matched with WithSubfolders on, each with the wildcard's folder</param>
         /// <returns>Each file with its name inside the archive</returns>
-        internal static List<(string file, string entry)> ArchiveEntries(List<string> sources, string requested)
+        internal static List<(string file, string entry)> ArchiveEntries(List<string> sources, string requested, Dictionary<int, string> foundUnder)
         {
             List<(string file, string entry)> entries = new List<(string file, string entry)>();
 
-            foreach (string source in sources)
+            for (int index = 0; index < sources.Count; index++)
             {
+                string source = sources[index];
+
                 if (true == Directory.Exists(source))
                 {
                     string folder = Path.GetFullPath(source).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -3059,7 +3221,7 @@ namespace GenerallyPositive
                     }
                 }
                 else
-                    entries.Add((source, Path.GetFileName(source)));
+                    entries.Add((source, true == foundUnder.TryGetValue(index, out string under) ? NameUnder(source, under) : Path.GetFileName(source)));
             }
 
             return entries;

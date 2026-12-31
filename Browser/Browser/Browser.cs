@@ -184,7 +184,7 @@ namespace GenerallyPositive.Browser
         /// True once the browser was started or reached: Selenium has its driver, the other engines a browser
         /// process, a GPALRestAPI attachment or an existing browser.
         /// </summary>
-        private bool HasBrowser => true == UseSelenium
+        internal bool HasBrowser => true == UseSelenium
                              ? null != BrowserDriver
                              : null != BrowserSettings.Process || true == BrowserSettings.AttachedRestApi || true == BrowserSettings.UseExistingBrowser;
         // When Close ran. A closed browser is done; every action after it throws.
@@ -498,7 +498,11 @@ namespace GenerallyPositive.Browser
                 else if (true == BrowserSettings.AttachedRestApi)
                     alive = BrowserHelper.RestApiAnswering(BrowserSettings.RestApiBaseUrl);
                 else if (null != BrowserSettings.Process)
+                {
+                    // a process that handed the browser to another and exited is followed to that one first
+                    BrowserHelper.FollowPortOwner(this);
                     alive = false == BrowserSettings.Process.HasExited;
+                }
                 else if (0 != BrowserSettings.ServiceDriverPid)
                     try { System.Diagnostics.Process.GetProcessById(BrowserSettings.ServiceDriverPid); alive = true; }
                     catch (ArgumentException) { alive = false; }

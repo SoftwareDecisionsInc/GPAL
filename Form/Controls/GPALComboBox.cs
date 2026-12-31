@@ -151,7 +151,11 @@ namespace GenerallyPositive.GPALForm
         {
             if (null != itemCollection)
             {
-                items.AddRange(itemCollection);
+                // read once, so a query is not run a second time for the on-screen list
+                List<string> adding = itemCollection.ToList();
+
+                items.AddRange(adding);
+                ShowItems(adding);
             }
             return this;
         }
@@ -166,8 +170,13 @@ namespace GenerallyPositive.GPALForm
         {
             if (null != itemArray)
             {
+                List<string> adding = new List<string>();
+
                 foreach (object item in itemArray)
-                    items.Add(item?.ToString() ?? string.Empty);
+                    adding.Add(item?.ToString() ?? string.Empty);
+
+                items.AddRange(adding);
+                ShowItems(adding);
             }
             return this;
         }

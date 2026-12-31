@@ -93,6 +93,35 @@ namespace GenerallyPositive
             return this;
         }
         /// <summary>
+        /// Sets where a wildcard pattern (e.g. <c>*.csv</c>) passed to <see cref="WithFileName(string)"/> after this
+        /// looks for files: in its own folder only, or in the folders below as well. A file found in a folder below keeps its path under the wildcard's folder
+        /// where the files are put together: in the one archive <see cref="SaveTo(string)"/> writes, in the folder
+        /// <see cref="SaveTo(string)"/> writes an archive for each file into (<c>C:\Out\*.gz</c>), and in the folder
+        /// <see cref="CopyTo(string)"/> or <see cref="MoveTo(string)"/> is given. An upload sends each file under its
+        /// own name.<br/>
+        /// A wildcard inside an archive (<c>export.zip\*.csv</c>) is not changed by this setting.<br/>
+        /// <see cref="Enums.Subfolders.Folders"/> does not go into a folder that is a junction or a symbolic link.
+        /// <see cref="Enums.Subfolders.FoldersAndLinks"/> does, and goes into each folder once, however many links lead to it.<br/>
+        /// A folder that cannot be read is published as a warning, and the files of the others are still matched.
+        /// </summary>
+        /// <example>
+        /// <code>
+        ///     // reports.zip holds every csv under C:\Reports, each at its path under C:\Reports
+        ///     ((GPALFile)GPAL.File
+        ///         .WithSubfolders(Subfolders.Folders)
+        ///         .WithFileName(@"C:\Reports\*.csv"))
+        ///         .SaveTo(@"C:\Backup\reports.zip");
+        /// </code>
+        /// </example>
+        /// <param name="subfolders">Where a wildcard looks. Not set, it is <see cref="Enums.Subfolders.None"/>, the
+        /// wildcard's own folder only.</param>
+        /// <returns>Fluent interface to define more File settings.</returns>
+        public IAllowFileSettings WithSubfolders(Enums.Subfolders subfolders)
+        {
+            ((IGPALFileInternal)this).FileSettings.Subfolders = subfolders;
+            return this;
+        }
+        /// <summary>
         /// Sets how <see cref="Next"/> builds a new, unique filename when it needs one (the target file
         /// already exists, or Next is called past the user-supplied filenames). Default is
         /// <see cref="Enums.NextFilePattern.CounterPadded"/> (a zero-padded <c>_001</c> suffix).
@@ -248,7 +277,13 @@ namespace GenerallyPositive
             // A zip, gz, 7z, rar or tar in the middle of the path is opened like a folder, and the files named inside it are taken
             // out to GPAL's temp directory. From here on they are ordinary files
             string archive = null;
+
+            // the folder of a wildcard that also matched in the folders below it
+            string under = null;
             string[] matches = null;
+
+            // true once it has been published that the archive could not be opened, so no count of matches follows
+            bool unopened = false;
 
             try
             {
@@ -268,6 +303,7 @@ namespace GenerallyPositive
             {
                 GPAL.PublishSimpleEvent(Enums.GPALEventType.EXCEPTION, $"Unable to open [{archive ?? fileName}] as an archive.", this, Enums.GPALObjectType.GPALFile, ex);
                 matches = new string[0];
+                unopened = true;
             }
 
             // a url that gave no zip or gz, such as an error page or a fetch that failed, has nothing inside it
@@ -275,6 +311,7 @@ namespace GenerallyPositive
             {
                 GPAL.PublishSimpleEvent(Enums.GPALEventType.WARNING, $"[{((IGPALFileInternal)this).FileSettings.SourceUrl.Split('?')[0]}] did not give an archive, so nothing inside it could be opened.", this, Enums.GPALObjectType.GPALFile);
                 matches = new string[0];
+                unopened = true;
             }
             else if (null == matches && (true == fileName.Contains('*') || true == fileName.Contains('?')))
             {
@@ -282,17 +319,29 @@ namespace GenerallyPositive
                 string filenamePart = Path.GetFileName(fileName);
                 string folderToSearch = false == string.IsNullOrEmpty(directory) ? directory : @".\";
 
+                bool subfolders = Enums.Subfolders.None != ((IGPALFileInternal)this).FileSettings.Subfolders;
+                bool links = Enums.Subfolders.FoldersAndLinks == ((IGPALFileInternal)this).FileSettings.Subfolders;
+
                 // a folder that is not there, or a file in the path that is not an archive, matches nothing
-                matches = true == Directory.Exists(folderToSearch) ? Directory.GetFiles(folderToSearch, filenamePart) : new string[0];
+                matches = false == Directory.Exists(folderToSearch) ? new string[0]
+                        : true == subfolders ? FileHelper.FilesUnder(folderToSearch, filenamePart, links).ToArray()
+                        : Directory.GetFiles(folderToSearch, filenamePart);
+
+                // each match is kept with the wildcard's folder, which its path in an archive or a folder is taken under
+                if (true == subfolders)
+                    under = folderToSearch;
             }
 
             if (null != matches)
             {
-                if (0 == matches.Length)
-                {
-                    GPAL.PublishSimpleEvent(Enums.GPALEventType.WARNING, $"No files matched the wildcard pattern [{fileName}].", this, Enums.GPALObjectType.GPALFile);
-                }
-                else
+                // a wildcard says how many files it matched, and one that matched none, or a file named inside an archive
+                // that is not in it, is a warning
+                if (false == unopened && (true == fileName.Contains('*') || true == fileName.Contains('?')))
+                    GPAL.PublishSimpleEvent(0 == matches.Length ? Enums.GPALEventType.WARNING : Enums.GPALEventType.INFO, $"[{matches.Length}] file(s) matched the wildcard pattern [{fileName}]", this, Enums.GPALObjectType.GPALFile);
+                else if (false == unopened && 0 == matches.Length)
+                    GPAL.PublishSimpleEvent(Enums.GPALEventType.WARNING, $"[{fileName.Substring(archive.Length + 1)}] is not in the archive [{archive}]", this, Enums.GPALObjectType.GPALFile);
+
+                if (0 != matches.Length)
                 {
                     IEnumerable<string> sortedMatches;
 
@@ -327,6 +376,9 @@ namespace GenerallyPositive
 
                     foreach (string match in sortedMatches)
                     {
+                        if (null != under)
+                            ((IGPALFileInternal)this).FileSettings.FoundUnder[((IGPALFileInternal)this).FileSettings.Filenames.Count] = under;
+
                         ((IGPALFileInternal)this).FileSettings.Filenames.Add(match);
                         ((IGPALFileInternal)this).FileSettings.FileCount++;
                     }
@@ -803,7 +855,8 @@ namespace GenerallyPositive
         /// <summary>
         /// Copies each file in <see cref="Filenames"/> to <paramref name="destination"/>. If
         /// <paramref name="destination"/> is a directory (per <see cref="IsDirectoryOnly(string)"/>),
-        /// each matched file is copied into that directory under its own name; otherwise all matched
+        /// each matched file is copied into that directory under its own name, and one a wildcard found with
+        /// <see cref="WithSubfolders(Enums.Subfolders)"/> at its path under the wildcard's folder; otherwise all matched
         /// files are copied to the single <paramref name="destination"/> path. A file already there is replaced when
         /// <see cref="WithOverwriteFile(bool)"/> is true for that file; otherwise, set false or not set, the copy gets
         /// the next free name, as <see cref="Next"/> gives one. Errors are reported via
@@ -831,7 +884,7 @@ namespace GenerallyPositive
                     foreach (string filename2 in Directory.GetFiles(false == string.IsNullOrEmpty(directory) ? directory : @".\", filenamepart))
                     {
                         if (true == isDir)
-                            myDestination = Path.Combine(destination, Path.GetFileName(filename2));
+                            myDestination = Path.Combine(destination, true == ((IGPALFileInternal)this).FileSettings.FoundUnder.TryGetValue(index - 1, out string under) ? FileHelper.NameUnder(filename, under) : Path.GetFileName(filename2));
 
                         // Not overwriting: a name already taken becomes the next free one rather than an error
                         if (false == overwrite)
@@ -856,7 +909,8 @@ namespace GenerallyPositive
         /// Saves the files as an archive, the destination's extension saying which: a zip (.zip, and the other names in
         /// zipExtensions in gpal.yaml such as .xpi and .jar), a gz (.gz, and those in gzExtensions), a .tar, or a .tar.gz
         /// or .tgz, or a .7z. A rar can be opened but not written.<br/>
-        /// A folder goes in whole with its subfolders, its contents at the top of the archive.<br/>
+        /// A folder goes in whole with its subfolders, its contents at the top of the archive. A file a wildcard found
+        /// with <see cref="WithSubfolders(Enums.Subfolders)"/> goes into the one archive at its path under the wildcard's folder.<br/>
         /// A named destination is one target: reports.zip holds every file. A .gz holds only one file, so reports.csv.gz
         /// is the first and the rest are numbered from it, reports_0001.csv.gz and on, with the
         /// <see cref="WithNextFilePattern"/> counter pattern; a date or time pattern would repeat a name, so it counts. A
@@ -911,7 +965,7 @@ namespace GenerallyPositive
                     }
 
                     // a folder saved into itself leaves out this archive and the ones earlier runs numbered from it
-                    List<(string file, string entry)> entries = FileHelper.ArchiveEntries(files, requested);
+                    List<(string file, string entry)> entries = FileHelper.ArchiveEntries(files, requested, settings.FoundUnder);
 
                     // replacing a file the archive is made from would empty it before it is read
                     if (true == entries.Any(item => true == SamePath(item.file, target)))
@@ -943,8 +997,10 @@ namespace GenerallyPositive
                     // target, so the first flag
                     int flagIndex = true == eachFile ? index : 0;
                     bool overwrite = flagIndex < settings.OverwriteFile.Count && true == settings.OverwriteFile[flagIndex];
+                    // In a folder the destination names, a file a wildcard found with WithSubfolders keeps its path under
+                    // the wildcard's folder, so two of one name in different folders do not share a target
                     string target = true == eachFile
-                                  ? Path.Combine(FolderFor(source, folder), sourceName + suffix)
+                                  ? Path.Combine(FolderFor(source, folder), (false == string.IsNullOrEmpty(folder) && true == settings.FoundUnder.TryGetValue(index, out string under) ? FileHelper.NameUnder(source, under) : sourceName) + suffix)
                                   : Path.Combine(FolderFor(files[0], folder), name);
                     string requested = target;
 
@@ -972,7 +1028,7 @@ namespace GenerallyPositive
                         }
 
                         // a folder saved into itself leaves out this archive and its earlier numbered ones
-                        List<(string file, string entry)> entries = FileHelper.ArchiveEntries(new List<string> { source }, requested);
+                        List<(string file, string entry)> entries = FileHelper.ArchiveEntries(new List<string> { source }, requested, new Dictionary<int, string>());
 
                         // Replacing a source would empty it before it is read. A wildcard target is made from this source
                         // alone, so only it can be hit; a named target can be any of them
@@ -1028,7 +1084,8 @@ namespace GenerallyPositive
         /// <summary>
         /// Moves each file in <see cref="Filenames"/> to <paramref name="destination"/>. If
         /// <paramref name="destination"/> is a directory (per <see cref="IsDirectoryOnly(string)"/>),
-        /// each matched file is moved into that directory under its own name; otherwise all matched
+        /// each matched file is moved into that directory under its own name, and one a wildcard found with
+        /// <see cref="WithSubfolders(Enums.Subfolders)"/> at its path under the wildcard's folder; otherwise all matched
         /// files are moved to the single <paramref name="destination"/> path. A file already there is replaced when
         /// <see cref="WithOverwriteFile(bool)"/> is true for that file; otherwise, set false or not set, the file gets
         /// the next free name, as <see cref="Next"/> gives one. Errors are reported via
@@ -1056,7 +1113,7 @@ namespace GenerallyPositive
                     foreach (string filename2 in Directory.GetFiles(false == string.IsNullOrEmpty(directory) ? directory : @".\", filenamepart))
                     {
                         if (true == isDir)
-                            myDestination = Path.Combine(destination, Path.GetFileName(filename2));
+                            myDestination = Path.Combine(destination, true == ((IGPALFileInternal)this).FileSettings.FoundUnder.TryGetValue(index - 1, out string under) ? FileHelper.NameUnder(filename, under) : Path.GetFileName(filename2));
 
                         // File.Move cannot replace, so overwriting removes what is there first; not overwriting, a name
                         // already taken becomes the next free one rather than an error
@@ -1183,6 +1240,8 @@ namespace GenerallyPositive
                 UnitOfName = new List<int>(thisInternal.FileSettings.UnitOfName),
                 PlaceOfName = new List<int>(thisInternal.FileSettings.PlaceOfName),
                 SettingSinceLastName = thisInternal.FileSettings.SettingSinceLastName,
+                Subfolders = thisInternal.FileSettings.Subfolders,
+                FoundUnder = new Dictionary<int, string>(thisInternal.FileSettings.FoundUnder),
                 Units = thisInternal.FileSettings.Units.Select(unit => unit.ToDictionary(kind => kind.Key,
                     kind => kind.Value.Select(setting => setting is List<string> columns ? new List<string>(columns) : setting).ToList())).ToList(),
                 UseOneHeaderForAllFiles = thisInternal.FileSettings.UseOneHeaderForAllFiles,

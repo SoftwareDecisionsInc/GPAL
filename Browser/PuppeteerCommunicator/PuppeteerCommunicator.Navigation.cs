@@ -130,6 +130,9 @@ namespace GenerallyPositive.Browser
         {
             _attachedFilesPerSession.Clear();
 
+            // 0 until this navigation's own status is known
+            ServerResponseCode = 0;
+
             // A referrer for this navigation goes with the navigation, so it is that page's referrer only
             string referrer = _navigationReferrer;
             object navigateParams = new { url };
@@ -154,7 +157,38 @@ namespace GenerallyPositive.Browser
                 //await WaitForEvent("Page.loadEventFired", TimeSpan.FromSeconds(30));
                 GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Go to [{url}]", this, GPALObjectType.PuppeteerCommunicator);
 
+            // Network.responseReceived sets the status only on a session with Network enabled, and Network is off at
+            // startup. Still 0 here means no event came, so ask the page. A 404 or 500 with an empty body comes back
+            // with errorText net::ERR_HTTP_RESPONSE_CODE_FAILURE and its page has the status too. Any other
+            // errorText stays 0: a download leaves the previous page in the tab.
+            if (null != result && 0 == ServerResponseCode
+                && (true == string.IsNullOrEmpty(LastNavigationError) || "net::ERR_HTTP_RESPONSE_CODE_FAILURE" == LastNavigationError))
+                ServerResponseCode = await NavigationStatus(sessionId).ConfigureAwait(false);
+
             return null != result && true == string.IsNullOrEmpty(LastNavigationError);
+        }
+
+        // HTTP status of the top page's document from its navigation timing entry, as SeleniumGoToUrl reads it for
+        // Firefox. 0 when the page has none.
+        private async Task<int> NavigationStatus(string sessionId)
+        {
+            JObject result = await SendCommand<object>(DevToolsMethods.RuntimeEvaluate, new
+            {
+                expression = "performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0",
+                returnByValue = true
+            }, sessionId).ConfigureAwait(false);
+
+            int retVal = result?["result"]?["value"]?.Value<int>() ?? 0;
+
+            return retVal;
+        }
+
+        // True when frameId is the main frame of a tab we track. A tab's main frame has the tab's target id.
+        private bool IsTabMainFrame(string frameId)
+        {
+            bool retVal = _windowSessionsQueue.ToArray().SelectMany(window => window.TabQueue.ToArray()).Any(tab => frameId == tab.Key);
+
+            return retVal;
         }
 
         // Implementation for "back"
@@ -434,9 +468,9 @@ namespace GenerallyPositive.Browser
         }
         // Implementation for "get-current-url"
         /// <summary>
-        /// Gets the URL of the currently active page/frame by evaluating <c>window.location.href</c>.
+        /// Gets the URL of the page in the active tab by evaluating <c>window.location.href</c> in the page itself.
         /// </summary>
-        /// <param name="sessionId">CDP session id; the effective session is used if null.</param>
+        /// <param name="sessionId">CDP session id of a tab; the active tab's session is used if null.</param>
         /// <returns>Task that resolves to the current page URL.</returns>
         /// <example>
         /// <code>
@@ -445,14 +479,15 @@ namespace GenerallyPositive.Browser
         /// </example>
         public async Task<string> GetCurrentUrl(string sessionId = null)
         {
-            sessionId ??= GetEffectiveSessionId();
+            // the url of the page in the tab, read from the page itself whatever frame is being worked in, as the
+            // other engines give it
+            if (null == sessionId || sessionId == CurrentFrameSessionId)
+                sessionId = GetCurrentSessionId();
 
-            // Evaluate 'window.location.toString()' to get the current URL
-            var result = await SendCommand<object>(DevToolsMethods.RuntimeEvaluate, 
-                new { 
+            var result = await SendCommand<object>(DevToolsMethods.RuntimeEvaluate,
+                new {
                     expression = "window.location.href",
-                    contextId = CurrentContextId,
-                    returnByValue = true 
+                    returnByValue = true
                 }, sessionId).ConfigureAwait(false);
 
             // Extract and log the URL

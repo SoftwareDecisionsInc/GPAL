@@ -28,6 +28,18 @@ using static GenerallyPositive.Enums;
 
 namespace GenerallyPositive
 {
+    /// <summary>
+    /// A private key and the public key that goes with it, as <see cref="Cryptography.GenerateKeyPair(out GPALKeys)"/>
+    /// hands them back.
+    /// </summary>
+    public class GPALKeys
+    {
+        /// <summary>The private key in the PKCS#8 encoding Sign takes, or null when generation failed</summary>
+        public byte[] PrivateKey { get; internal set; }
+        /// <summary>The public key in the X.509 SubjectPublicKeyInfo encoding Verify takes, or null when generation failed</summary>
+        public byte[] PublicKey { get; internal set; }
+    }
+
     public class Cryptography : ICryptography
     {
         private CryptoAlgorithm _algorithm = CryptoAlgorithm.AES; // Default
@@ -175,6 +187,10 @@ namespace GenerallyPositive
                 _mode = CryptoMode.ECB;
             }
 
+            // every algorithm but RSA encrypts and decrypts as AES
+            if (CryptoAlgorithm.RSA != _algorithm && CryptoMode.ECB == _mode)
+                GPAL.PublishSimpleEvent(GPALEventType.CAUTION, "ECB is a weak mode: equal blocks of data encrypt to equal blocks, so patterns in the data show. Use GCM", this, GPALObjectType.Cryptography);
+
             GPAL.PublishSimpleEvent(GPALEventType.INFO,
                 $"Encrypting with algorithm [{_algorithm}], mode [{_mode}], padding [{_padding}]",
                 this, GPALObjectType.Cryptography);
@@ -209,6 +225,10 @@ namespace GenerallyPositive
                 GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"IV is required for mode [{_mode}], defaulting to ECB", this, GPALObjectType.Cryptography);
                 _mode = CryptoMode.ECB;
             }
+
+            // every algorithm but RSA encrypts and decrypts as AES
+            if (CryptoAlgorithm.RSA != _algorithm && CryptoMode.ECB == _mode)
+                GPAL.PublishSimpleEvent(GPALEventType.CAUTION, "ECB is a weak mode: equal blocks of data encrypt to equal blocks, so patterns in the data show. Use GCM", this, GPALObjectType.Cryptography);
 
             GPAL.PublishSimpleEvent(GPALEventType.INFO,
                 $"Decrypting with algorithm [{_algorithm}], mode [{_mode}], padding [{_padding}]",
@@ -276,7 +296,7 @@ namespace GenerallyPositive
                 return this;
             }
 
-            GPAL.PublishSimpleEvent(GPALEventType.INFO,
+            GPAL.PublishSimpleEvent(GPALEventType.DEBUG,
                 $"Verifying with algorithm [{_algorithm}]",
                 this, GPALObjectType.Cryptography);
 
@@ -301,7 +321,10 @@ namespace GenerallyPositive
                 return this;
             }
 
-            GPAL.PublishSimpleEvent(GPALEventType.INFO,
+            if (CryptoAlgorithm.MD5 == _algorithm)
+                GPAL.PublishSimpleEvent(GPALEventType.CAUTION, "MD5 is a weak hash: two different inputs can be made to give the same hash. Use SHA256", this, GPALObjectType.Cryptography);
+
+            GPAL.PublishSimpleEvent(GPALEventType.DEBUG,
                 $"Hashing with algorithm [{_algorithm}]" + (_salt != null ? $", salt length [{_salt.Length}]" : ""),
                 this, GPALObjectType.Cryptography);
 
@@ -340,6 +363,50 @@ namespace GenerallyPositive
                 key = null;
             }
             _key = key;
+            return this;
+        }
+
+        /// <summary>
+        /// Makes a private key and the public key that goes with it, for the algorithm set: RSA, SHA256withRSA, ECDSA,
+        /// ECDSAP384 or MLDSA65.<br/>
+        /// The private key is the PKCS#8 encoding Sign takes, the public key the X.509 SubjectPublicKeyInfo encoding
+        /// Verify takes. WithKey sets the one the next action uses.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// GPAL.Cryptography
+        ///     .WithAlgorithm(CryptoAlgorithm.ECDSAP384)
+        ///     .GenerateKeyPair(out GPALKeys keys);
+        /// </code>
+        /// </example>
+        /// <param name="keys">The two keys. Each is null when generation failed</param>
+        public IAllowCryptoConfig GenerateKeyPair(out GPALKeys keys)
+        {
+            keys = new GPALKeys();
+            byte[] privateKey;
+            byte[] publicKey;
+
+            if (CryptoAlgorithm.RSA != _algorithm && CryptoAlgorithm.SHA256withRSA != _algorithm
+                && CryptoAlgorithm.ECDSA != _algorithm && CryptoAlgorithm.ECDSAP384 != _algorithm && CryptoAlgorithm.MLDSA65 != _algorithm)
+            {
+                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Algorithm [{_algorithm}] has no key pair, using SHA256withRSA", this, GPALObjectType.Cryptography);
+                _algorithm = CryptoAlgorithm.SHA256withRSA;
+            }
+
+            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Generating a key pair for algorithm [{_algorithm}]", this, GPALObjectType.Cryptography);
+
+            if (CryptoAlgorithm.MLDSA65 == _algorithm)
+                (privateKey, publicKey) = GenerateMlDsa65KeyPair();
+            else if (CryptoAlgorithm.ECDSAP384 == _algorithm)
+                (privateKey, publicKey) = GenerateEcdsaKeyPairOn(Org.BouncyCastle.Asn1.Sec.SecObjectIdentifiers.SecP384r1);
+            else if (CryptoAlgorithm.ECDSA == _algorithm)
+                (privateKey, publicKey) = GenerateEcdsaKeyPair();
+            else
+                (privateKey, publicKey) = GenerateRsaKeyPair();
+
+            keys.PrivateKey = privateKey;
+            keys.PublicKey = publicKey;
+
             return this;
         }
 
@@ -428,7 +495,7 @@ namespace GenerallyPositive
 
         private byte[] PerformSigning()
         {
-            if (CryptoAlgorithm.SHA256withRSA != _algorithm && CryptoAlgorithm.ECDSA != _algorithm)
+            if (CryptoAlgorithm.SHA256withRSA != _algorithm && CryptoAlgorithm.ECDSA != _algorithm && CryptoAlgorithm.ECDSAP384 != _algorithm && CryptoAlgorithm.MLDSA65 != _algorithm)
             {
                 GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Algorithm [{_algorithm}] does not sign, using SHA256withRSA", this, GPALObjectType.Cryptography);
                 _algorithm = CryptoAlgorithm.SHA256withRSA;
@@ -446,6 +513,9 @@ namespace GenerallyPositive
                 return null;
             }
 
+            if (false == FitsTheAlgorithm(keyParam))
+                return null;
+
             ISigner signer = SignerUtilities.GetSigner(SignerName());
             signer.Init(true, keyParam);
             signer.BlockUpdate(_inputData, 0, _inputData.Length);
@@ -454,7 +524,7 @@ namespace GenerallyPositive
 
         private bool PerformVerification()
         {
-            if (CryptoAlgorithm.SHA256withRSA != _algorithm && CryptoAlgorithm.ECDSA != _algorithm)
+            if (CryptoAlgorithm.SHA256withRSA != _algorithm && CryptoAlgorithm.ECDSA != _algorithm && CryptoAlgorithm.ECDSAP384 != _algorithm && CryptoAlgorithm.MLDSA65 != _algorithm)
             {
                 GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Algorithm [{_algorithm}] does not verify, using SHA256withRSA", this, GPALObjectType.Cryptography);
                 _algorithm = CryptoAlgorithm.SHA256withRSA;
@@ -470,6 +540,9 @@ namespace GenerallyPositive
                 GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"[{_algorithm}] public key could not be read. It has to be the X.509 SubjectPublicKeyInfo encoding of a key for that algorithm", this, GPALObjectType.Cryptography, ex);
                 return false;
             }
+
+            if (false == FitsTheAlgorithm(keyParam))
+                return false;
 
             ISigner signer = SignerUtilities.GetSigner(SignerName());
             signer.Init(false, keyParam);
@@ -521,12 +594,37 @@ namespace GenerallyPositive
             return generator.GenerateKey();
         }
         /// <summary>
+        /// ECDSAP384 signs and verifies with a key on the P-384 curve only, and MLDSA65 with an ML-DSA-65 key only.
+        /// Any other key gets an ERROR.
+        /// </summary>
+        /// <returns>False when the algorithm is ECDSAP384 or MLDSA65 and the key is not a key of that kind</returns>
+        private bool FitsTheAlgorithm(AsymmetricKeyParameter key)
+        {
+            bool retVal = true;
+
+            if (CryptoAlgorithm.ECDSAP384 == _algorithm)
+                retVal = key is Org.BouncyCastle.Crypto.Parameters.ECKeyParameters ecKey
+                      && true == Org.BouncyCastle.Asn1.Sec.SecObjectIdentifiers.SecP384r1.Equals(ecKey.PublicKeyParamSet);
+            else if (CryptoAlgorithm.MLDSA65 == _algorithm)
+                retVal = key is Org.BouncyCastle.Crypto.Parameters.MLDsaKeyParameters mlDsaKey
+                      && Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_65 == mlDsaKey.Parameters;
+
+            if (false == retVal)
+                GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"The key is not a key for [{_algorithm}]: ECDSAP384 needs an ECDSA key on the P-384 curve and MLDSA65 an ML-DSA-65 key", this, GPALObjectType.Cryptography);
+
+            return retVal;
+        }
+
+        /// <summary>
         /// The BouncyCastle signer name for the algorithm the chain is set to.
         /// </summary>
-        /// <returns>SHA256withECDSA for ECDSA, SHA256withRSA otherwise</returns>
+        /// <returns>ML-DSA-65 for MLDSA65, SHA384withECDSA for ECDSAP384, SHA256withECDSA for ECDSA, SHA256withRSA otherwise</returns>
         private string SignerName()
         {
-            return CryptoAlgorithm.ECDSA == _algorithm ? "SHA256withECDSA" : "SHA256withRSA";
+            return CryptoAlgorithm.MLDSA65 == _algorithm ? "ML-DSA-65"
+                 : CryptoAlgorithm.ECDSAP384 == _algorithm ? "SHA384withECDSA"
+                 : CryptoAlgorithm.ECDSA == _algorithm ? "SHA256withECDSA"
+                 : "SHA256withRSA";
         }
 
         /// <summary>
@@ -581,6 +679,52 @@ namespace GenerallyPositive
                 GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, "Could not generate an ECDSA key pair", null, GPALObjectType.Cryptography, ex);
                 return (null, null);
             }
+        }
+
+        // An ECDSA key pair on the named curve, as (private PKCS#8, public X.509), or (null, null) when it cannot be made
+        private static (byte[], byte[]) GenerateEcdsaKeyPairOn(Org.BouncyCastle.Asn1.DerObjectIdentifier curve)
+        {
+            (byte[], byte[]) retVal = (null, null);
+
+            try
+            {
+                var keyPairGen = GeneratorUtilities.GetKeyPairGenerator("ECDSA");
+                keyPairGen.Init(new Org.BouncyCastle.Crypto.Parameters.ECKeyGenerationParameters(curve, new SecureRandom()));
+
+                var keyPair = keyPairGen.GenerateKeyPair();
+
+                retVal = (PrivateKeyInfoFactory.CreatePrivateKeyInfo(keyPair.Private).ToAsn1Object().GetDerEncoded(),
+                          SubjectPublicKeyInfoFactory.CreateSubjectPublicKeyInfo(keyPair.Public).ToAsn1Object().GetDerEncoded());
+            }
+            catch (Exception ex)
+            {
+                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, "Could not generate an ECDSA key pair", null, GPALObjectType.Cryptography, ex);
+            }
+
+            return retVal;
+        }
+
+        // An ML-DSA-65 key pair, as (private PKCS#8, public X.509), or (null, null) when it cannot be made
+        private static (byte[], byte[]) GenerateMlDsa65KeyPair()
+        {
+            (byte[], byte[]) retVal = (null, null);
+
+            try
+            {
+                var keyPairGen = new Org.BouncyCastle.Crypto.Generators.MLDsaKeyPairGenerator();
+                keyPairGen.Init(new Org.BouncyCastle.Crypto.Parameters.MLDsaKeyGenerationParameters(new SecureRandom(), Org.BouncyCastle.Crypto.Parameters.MLDsaParameters.ml_dsa_65));
+
+                var keyPair = keyPairGen.GenerateKeyPair();
+
+                retVal = (PrivateKeyInfoFactory.CreatePrivateKeyInfo(keyPair.Private).ToAsn1Object().GetDerEncoded(),
+                          SubjectPublicKeyInfoFactory.CreateSubjectPublicKeyInfo(keyPair.Public).ToAsn1Object().GetDerEncoded());
+            }
+            catch (Exception ex)
+            {
+                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, "Could not generate an ML-DSA-65 key pair", null, GPALObjectType.Cryptography, ex);
+            }
+
+            return retVal;
         }
 
         public static (byte[], byte[]) GenerateRsaKeyPair()

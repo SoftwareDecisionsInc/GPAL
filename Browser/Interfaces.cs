@@ -124,6 +124,8 @@ namespace GenerallyPositive.Browser
         int WindowCount { [Data(Description = "Windows on every hidden desktop added up")] get; }
         [Settings(Description = "True while the screen is on a hidden desktop and has not been handed back.")]
         bool IsShowing { [Data(Description = "True while the screen is on a hidden desktop")] get; }
+        [Settings(Description = "True when this program itself is running on a hidden desktop.")]
+        bool AmIHidden { [Data(Description = "True when this program itself is running on a hidden desktop")] get; }
         [Browser(Description = "Walk every hidden desktop made so far, the default time each.")]
         string Peek();
         [Browser(Description = "Walk every hidden desktop made so far, this many milliseconds each.")]
@@ -186,7 +188,10 @@ namespace GenerallyPositive.Browser
         [Settings(Description = "How long a click waits to see whether it started a navigation. [250 (default)] 0 skips the check", Submenu = "Waiting")]
         IAllowBrowserSettingsOrGoTo WithNavigationGrace([Milliseconds] int graceInMs);
         [Settings(Description = "Run the browser on a Win32 desktop object of its own, headful but invisible, so the workflow does not take the screen. Hardware engines cannot reach a desktop nobody is on and step down to the protocol engine of their own family.", Submenu = "Engine")]
-        IAllowBrowserSettingsOrGoTo WithHiddenDesktop(bool trueFalse = true);
+        IAllowBrowserSettingsOrGoTo WithHiddenDesktop();
+        [Settings(Description = "Obsolete, use WithHiddenDesktop(). True runs the browser on a desktop of its own, false is the same as leaving this out.", Submenu = "Engine")]
+        [Obsolete("Use WithHiddenDesktop(). WithHiddenDesktop(bool) is removed in 2.0.")]
+        IAllowBrowserSettingsOrGoTo WithHiddenDesktop(bool trueFalse);
         [Settings(Description = "Run the browser on the named Win32 desktop object. Browsers naming the same desktop share it, browsers naming different ones get one each.", Submenu = "Engine")]
         IAllowBrowserSettingsOrGoTo WithHiddenDesktop(string desktopName);
         [Settings(Description = "To change browser profiles, use this option to specify the data-dir path. If Directory and UserName are both defined, Directory will be used.", Submenu = "Profile")]
@@ -211,6 +216,8 @@ namespace GenerallyPositive.Browser
         IAllowBrowserSettingsOrGoTo WithObeyRobotsTxt(bool trueFalse = false);
         [Settings(Description = "Set whether or not to respect robot meta tags noindex/nofollow/none (false - default).", Submenu = "Robots")]
         IAllowBrowserSettingsOrGoTo WithRespectRobotMetaTags(bool trueFalse = false);
+        [Settings(Description = "Wait the Crawl-delay a site's robots.txt asks for between visits to that site, and hand back the delay of the site last gone to.", Submenu = "Robots")]
+        IAllowBrowserSettingsOrGoTo WithRespectCrawlDelay(out CrawlDelay delay);
     }
     public interface IAllowNewTabOrWindow
     {

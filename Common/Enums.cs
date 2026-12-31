@@ -108,6 +108,11 @@ namespace GenerallyPositive
         /// </summary>
         public enum FileSortOrder { NameAscending = 0, NameDescending, NaturalAscending, NaturalDescending, DateModifiedAscending, DateModifiedDescending, DateCreatedAscending, DateCreatedDescending }
         /// <summary>
+        /// Where a wildcard pattern (e.g. <c>*.csv</c>) looks for files: None is its own folder only, Folders is the folders
+        /// below as well without going into a folder that is a junction or a symbolic link, and FoldersAndLinks goes into those too.
+        /// </summary>
+        public enum Subfolders { None = 0, Folders, FoldersAndLinks }
+        /// <summary>
         /// Selects which members are copied when deep-copying an object: Fields, Properties, or both.
         /// PublicProperties copies only the public properties, leaving internal ones alone.
         /// </summary>
@@ -565,7 +570,9 @@ namespace GenerallyPositive
             SplitterMoved,
             TextChanged,
             ValueChanged,
-            BalloonClick,   // a tray balloon was clicked; last, so the values before it keep their numbers
+            BalloonClick,   // a tray balloon was clicked
+            FormClosing,    // a form is about to close; a FormClosingEventHandler that sets Cancel keeps it open
+            FormClosed,     // a form has closed; last, so the values before it keep their numbers
         }
         /// <summary>
         /// When Windows starts a program by itself, set with a form's .WithRunAt.
@@ -581,6 +588,18 @@ namespace GenerallyPositive
             /// <summary>Once, at the date and time a form's .WithRunAt(DateTime) set; GPAL.StartedAt reads it, and
             /// .WithRunAt(RunAt.Never) removes it</summary>
             Scheduled,
+        }
+        /// <summary>
+        /// What a file selector's browse button opens, set with .WithFileSelectorType
+        /// </summary>
+        public enum FileSelectorType
+        {
+            /// <summary>The Open dialog, to choose a file that exists [default]</summary>
+            OpenFile,
+            /// <summary>The Save As dialog, to name a file to write, which may not exist yet</summary>
+            SaveFile,
+            /// <summary>The Windows folder dialog, to choose a folder</summary>
+            Folder,
         }
         #endregion <FormControlEnums>
         #region Credential Enums
@@ -2157,7 +2176,9 @@ namespace GenerallyPositive
             SHA256withRSA, // Default for Sign/Verify
             ECDSA,
             MD5,
-            PBKDF2
+            PBKDF2,
+            ECDSAP384, // ECDSA on the P-384 curve with SHA-384
+            MLDSA65 // ML-DSA-65, the post-quantum signature of FIPS 204
         }
 
         /// <summary>

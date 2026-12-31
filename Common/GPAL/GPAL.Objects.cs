@@ -131,6 +131,13 @@ namespace GenerallyPositive
         [Action(Description = "Register the PDF writer from the GPAL.PDF package, which GPAL.PDF's RenderTo needs to write a PDF")]
         public static void RegisterPDFWriter(IPDFWriter pdfWriter) => PDFWriter = pdfWriter;
 
+        // Workflow compiler from the GPAL.Runner package, keeping the C# compiler out of core. Without it,
+        // GPAL.Runner runs nothing and publishes why.
+        internal static IRunnerEngine RunnerEngine { get; private set; }
+
+        [Action(Description = "Register the workflow compiler from the GPAL.Runner package, which GPAL.Runner needs")]
+        public static void RegisterRunnerEngine(IRunnerEngine runnerEngine) => RunnerEngine = runnerEngine;
+
         internal static ImageHelper imageHelper;
         public static IImageHelper ImageHelper
         {
@@ -276,6 +283,29 @@ namespace GenerallyPositive
             }
         }
         /// <summary>
+        /// A task in Windows Task Scheduler that starts a program with a command line of its own: at the times a cron
+        /// names, once at a date and time, when the user logs on or when the computer starts. The task runs whether or
+        /// not the program that set it is running.
+        /// </summary>
+        /// <example>
+        /// <code>
+        ///     GPAL.WindowsTask
+        ///         .WithName("Nightly report")
+        ///         .WithProgram(@"C:\Tools\Report.exe")
+        ///         .WithArguments("--quiet")
+        ///         .WithCron("0 7 * * 1-5")
+        ///         .Register();
+        /// </code>
+        /// </example>
+        public static IAllowWindowsTaskName WindowsTask
+        {
+            [Component(Description = "Have Windows Task Scheduler start a program at the times a cron names, once, at logon or when the computer starts", Submenu = "System")]
+            get
+            {
+                return new GPALWindowsTask();
+            }
+        }
+        /// <summary>
         /// What started this run of the program: RunAt.Logon or RunAt.WindowsStart when Windows started it through a
         /// form's WithRunAt(RunAt), RunAt.Scheduled when it started it at the date and time of a form's WithRunAt(DateTime),
         /// and RunAt.Never when it was started any other way.
@@ -331,10 +361,18 @@ namespace GenerallyPositive
             [Fluent(Description = "Start or attach to a desktop application and automate it")]
             get
             {
-                tmpApplication = new Application.Application();
-                tmpApplication.Name = applicationName + applicationCount++.ToString();
-                ApplicationList.Add(tmpApplication);
-                return tmpApplication;
+                Application.Application made = new Application.Application();
+
+                // Lock so concurrent workflows each get their own application from the shared tmpApplication field.
+                lock (ApplicationList)
+                {
+                    tmpApplication = made;
+                    made.Name = applicationName + applicationCount++.ToString();
+
+                    ApplicationList.Add(made);
+                }
+
+                return made;
             }
         }
         /// <summary>
@@ -448,6 +486,56 @@ namespace GenerallyPositive
             {
                 GPALPDFReader pdf = new GPALPDFReader();
                 return (IAllowPDFInput)pdf;
+            }
+        }
+        /// <summary>
+        /// Runs workflow text while the program is running, one session per runner: a variable one workflow declares
+        /// is there for the next, and the caller reads them from the workflow's Variables. Needs the GPAL.Runner
+        /// package, registered once at startup with GPALRunner.Register().
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// GPALRunnerWorkflow hello = GPAL.RunnerWorkflow
+        ///     .WithText("string greeting = \"hello \" + name;")
+        ///     .WithVariables(new Dictionary&lt;string, object&gt; { ["name"] = "Otto" })
+        ///     .ToGPALObject();
+        ///
+        /// GPAL.Runner
+        ///     .Run(hello)
+        ///     .Close();
+        ///
+        /// string greeting = (string)hello.Variables["greeting"];
+        /// </code>
+        /// </example>
+        /// <returns>Fluent interface to run workflows in a new session</returns>
+        public static IAllowRunnerActions Runner
+        {
+            [Component(Description = "Run workflow text while the program is running, keeping its variables from run to run", Submenu = "System")]
+            get
+            {
+                GPALWorkflowRunner runner = new GPALWorkflowRunner();
+                return (IAllowRunnerActions)runner;
+            }
+        }
+        /// <summary>
+        /// The text of a workflow for GPAL.Runner, with the values that go into it. After a run its Variables hold
+        /// what the text declared.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// GPALRunnerWorkflow scrape = GPAL.RunnerWorkflow
+        ///     .WithFile(@"C:\workflows\scrape.txt")
+        ///     .ToGPALObject();
+        /// </code>
+        /// </example>
+        /// <returns>Fluent interface to give the workflow its text and variables</returns>
+        public static IAllowRunnerWorkflowSettings RunnerWorkflow
+        {
+            [Component(Description = "The text of a workflow for GPAL.Runner and the variables that go in and come out", Submenu = "System")]
+            get
+            {
+                GPALRunnerWorkflow workflow = new GPALRunnerWorkflow();
+                return (IAllowRunnerWorkflowSettings)workflow;
             }
         }
         public static IAllowDatabaseSettings Database
@@ -855,7 +943,8 @@ namespace GenerallyPositive
         }
         /// <summary>
         /// Operations on all hidden desktops this process created. Peek shows one and switches back; Return switches
-        /// back early, from any thread; CloseAll releases the handles.
+        /// back early, from any thread; CloseAll releases the handles. AmIHidden is true when this program itself is running
+        /// on a hidden desktop.
         /// <br/><br/>
         /// For one browser's desktop, use that browser's HiddenDesktop.
         /// </summary>
@@ -870,7 +959,7 @@ namespace GenerallyPositive
         /// </example>
         public static Browser.IHiddenDesktops HiddenDesktop
         {
-            [Component(Description = "The hidden desktops this program made, to peek at, return from or close", Submenu = "System")]
+            [Component(Description = "The hidden desktops this program made, to peek at, return from or close, and whether this program is on one", Submenu = "System")]
             get
             {
                 return new Browser.GPALHiddenDesktops();

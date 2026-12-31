@@ -47,6 +47,7 @@ namespace GenerallyPositive.GPALForm
         internal bool checkBoxes = false;
         private bool fullRowSelect = true;
         private bool multiSelect = false;
+        private bool selectionAlwaysShown = false;
         private bool sortable = false;
         private bool tickAll = false;
         private bool tickingAll = false;
@@ -180,6 +181,24 @@ namespace GenerallyPositive.GPALForm
             multiSelect = enable;
             return this;
         }
+
+        /// <summary>
+        /// Sets whether the selected row stays highlighted while another control has the focus. Defaults to
+        /// <c>false</c>, which shows the highlight only while the list has the focus.
+        /// </summary>
+        /// <param name="enable"><c>true</c> to keep the highlight when the focus is elsewhere; otherwise <c>false</c>.</param>
+        /// <returns>Fluent interface to define more settings.</returns>
+        public IAllowListViewControlSettings WithSelectionAlwaysShown(bool enable = true)
+        {
+            selectionAlwaysShown = enable;
+            return this;
+        }
+
+        /// <summary>
+        /// Whether the selected row stays highlighted while another control has the focus, as set via
+        /// <see cref="WithSelectionAlwaysShown(bool)"/>.
+        /// </summary>
+        public bool SelectionAlwaysShown => selectionAlwaysShown;
 
         /// <summary>
         /// Enables click-to-sort on all columns. Clicking a column header sorts ascending;
@@ -339,6 +358,27 @@ namespace GenerallyPositive.GPALForm
         public void UncheckItem([Index] int index)
         {
             SetItemChecked(index, false);
+        }
+
+        /// <summary>
+        /// Selects a row and scrolls it into view. By position, since text can repeat. A row that is disabled or
+        /// does not exist is left alone. ControlEventType.SelectedIndexChanged reports it like a click would.
+        /// </summary>
+        /// <param name="index">The 0-based row to select.</param>
+        public void SelectItem([Index] int index)
+        {
+            bool enabled = IsItemEnabled(index);
+
+            if (WindowsControl is ListView lv && true == Alive(lv))
+                OnUi(lv, () =>
+                {
+                    if (true == enabled && 0 <= index && index < lv.Items.Count)
+                    {
+                        lv.Items[index].Selected = true;
+                        lv.FocusedItem = lv.Items[index];
+                        lv.Items[index].EnsureVisible();
+                    }
+                });
         }
 
         // Sets the box on the UI thread; a row that does not exist is left alone.

@@ -166,6 +166,9 @@ namespace GenerallyPositive.Browser
             }
             else
             {   // we have an image selector or we use ottomagic or puppeteer so use windows to top the browser
+                // a process that handed the browser to another and exited is followed to that one first
+                FollowPortOwner(browser);
+
                 // no window to top: the browser has exited, which is reported once and the steps after it skipped
                 if (false == WindowHelper.TopBrowser(browser.BrowserSettings.Process, browser.BrowserSettings.ServiceDriverPid))
                     browser.MarkGone("The browser has exited");

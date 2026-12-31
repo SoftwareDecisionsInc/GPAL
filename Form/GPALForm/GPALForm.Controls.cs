@@ -521,7 +521,9 @@ namespace GenerallyPositive.GPALForm
                 string[] selected = OpenBrowseDialog(gPALFileSelector);
                 bool cancelled = selected == null || selected.Length == 0;
                 gPALFileSelector.NotifySelection(cancelled, selected);
-                displayBox.Text = cancelled ? "(selection cancelled)" : string.Join("; ", selected);
+
+                // a cancelled dialog keeps the earlier selection, and the box goes on showing it
+                displayBox.Text = 0 < gPALFileSelector.SelectedPaths.Count ? string.Join("; ", gPALFileSelector.SelectedPaths) : "(selection cancelled)";
             };
 
             FormSettings.TableLayoutPanel.Controls.Add(container);
@@ -584,7 +586,19 @@ namespace GenerallyPositive.GPALForm
             }
 
 
-            textBox.TextChanged += (s, e) => gPALFileSelector._selectedPath = textBox.RealText;
+            // Text typed into the box is the selection: the one path, or none when the box is empty. Text that is
+            // the selection as the selector itself displays it, several paths joined, leaves the selection as it is.
+            textBox.TextChanged += (s, e) =>
+            {
+                if (textBox.RealText != string.Join("; ", gPALFileSelector._selectedPaths))
+                {
+                    gPALFileSelector._selectedPath = textBox.RealText;
+                    gPALFileSelector._selectedPaths.Clear();
+
+                    if (false == string.IsNullOrEmpty(gPALFileSelector._selectedPath))
+                        gPALFileSelector._selectedPaths.Add(gPALFileSelector._selectedPath);
+                }
+            };
 
             dotButton.Click += (s, e) =>
             {
@@ -605,13 +619,26 @@ namespace GenerallyPositive.GPALForm
 
         private static string[] OpenBrowseDialog(GPALFileSelector gPALFileSelector)
         {
-            if (gPALFileSelector._selectFolder)
+            // the chosen paths, or null when the dialog was cancelled
+            string[] retVal = null;
+
+            if (FileSelectorType.Folder == gPALFileSelector._fileSelectorType)
             {
-                using (FolderBrowserDialog fbd = new FolderBrowserDialog())
+                string folder = FolderPicker.Show(gPALFileSelector._title, gPALFileSelector._initialDirectory);
+
+                if (null != folder)
+                    retVal = new[] { folder };
+            }
+            else if (FileSelectorType.SaveFile == gPALFileSelector._fileSelectorType)
+            {
+                using (SaveFileDialog sfd = new SaveFileDialog())
                 {
-                    fbd.Description  = gPALFileSelector._title;
-                    fbd.SelectedPath = gPALFileSelector._initialDirectory;
-                    return fbd.ShowDialog() == DialogResult.OK ? new[] { fbd.SelectedPath } : null;
+                    sfd.Title            = gPALFileSelector._title;
+                    sfd.InitialDirectory = gPALFileSelector._initialDirectory;
+                    sfd.Filter           = gPALFileSelector._filter;
+
+                    if (DialogResult.OK == sfd.ShowDialog())
+                        retVal = new[] { sfd.FileName };
                 }
             }
             else
@@ -622,9 +649,13 @@ namespace GenerallyPositive.GPALForm
                     ofd.InitialDirectory = gPALFileSelector._initialDirectory;
                     ofd.Filter          = gPALFileSelector._filter;
                     ofd.Multiselect     = gPALFileSelector._multiSelect;
-                    return ofd.ShowDialog() == DialogResult.OK ? ofd.FileNames : null;
+
+                    if (DialogResult.OK == ofd.ShowDialog())
+                        retVal = ofd.FileNames;
                 }
             }
+
+            return retVal;
         }
         /// <summary>
         /// Creates the underlying placeholder-aware textbox for a GPALInput, applies password masking if requested, keeps its Text synced, wires callbacks and tooltip, and adds it to the form.
@@ -849,6 +880,7 @@ namespace GenerallyPositive.GPALForm
                 View = gPALListView.ViewMode,
                 FullRowSelect = gPALListView.FullRowSelect,
                 MultiSelect = gPALListView.MultiSelect,
+                HideSelection = false == gPALListView.SelectionAlwaysShown,
                 CheckBoxes = gPALListView.checkBoxes,
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Bottom | AnchorStyles.Right,
                 Enabled = gPALListView.IsEnabled,
@@ -1371,6 +1403,7 @@ namespace GenerallyPositive.GPALForm
                 CheckBoxes = gPALTreeView.CheckBoxes,
                 ShowLines = gPALTreeView.ShowLines,
                 ShowPlusMinus = gPALTreeView.ShowPlusMinus,
+                HideSelection = false == gPALTreeView.SelectionAlwaysShown,
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Bottom | AnchorStyles.Right,
                 Enabled = gPALTreeView.IsEnabled,
                 Height = 10 < gPALTreeView.Height ? gPALTreeView.Height : 150,

@@ -48,6 +48,8 @@ namespace GenerallyPositive.Browser
 
         internal bool ObeyRobotsTxt { get; set; } = false;
         internal bool RespectRobotMetaTags { get; set; } = false;
+        // Set by WithRespectCrawlDelay and filled on each visit; null while crawl delays are not waited
+        internal CrawlDelay CrawlDelay { get; set; } = null;
 
         internal List<string> RobotsTxt { get; set; }
         internal Dictionary<int, TabInfo> TabIdsToURL { get; set; } = new Dictionary<int, TabInfo>();    // tabId > url, activeTab
@@ -87,7 +89,7 @@ namespace GenerallyPositive.Browser
         // Failure handlers for this browser. Empty falls through to the global ones.
         internal List<Browser.CallOnFailDelegate> CallOnFail { get; set; } = new List<Browser.CallOnFailDelegate>();
 
-        // Credentials from .WithCredentials, sent once at the first navigation. Basic, proxy and bearer last for the
+        // Credentials from .WithCredentials, sent once at the first navigation to a web address. Basic, proxy and bearer last for the
         // session.
         internal ICredentials Credentials { get; set; }
         internal DateTime? CredentialsPresented { get; set; }

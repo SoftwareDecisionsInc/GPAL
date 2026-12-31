@@ -31,7 +31,7 @@ namespace GenerallyPositive.Browser
     public partial class BrowserHelper
     {
         /// <summary>
-        /// Sends the browser's credentials once, before the first navigation.<br/>
+        /// Sends the browser's credentials once, before the first navigation to a web address.<br/>
         /// Basic, Proxy, Bearer and API key are set as session-wide extra headers on Chrome and Edge with Selenium
         /// or Puppeteer. Digest, Firefox and OttoMagic use <see cref="CredentialsInUrl"/>: one navigation with the
         /// credentials in the url, and the browser answers the challenge. Form does nothing here.<br/>
@@ -723,6 +723,68 @@ namespace GenerallyPositive.Browser
                 retVal = Process.GetProcesses().FirstOrDefault(p => p.Id == pid);
 
             GPAL.PublishSimpleEvent(GPALEventType.DEBUG, $"Port [{port}] is held by process [{pid}], {(null != retVal ? "found" : "not running")}", null, GPALObjectType.Browser);
+
+            return retVal;
+        }
+
+        /// <summary>
+        /// Keeps GPAL on a debug port browser whose process hands the browser to another process and exits. The
+        /// browser is then the process listening on the debug port, and it becomes the browser's process. Only a
+        /// process started while the exited one ran is followed.
+        /// </summary>
+        /// <param name="browser">The browser</param>
+        internal static void FollowPortOwner(Browser browser)
+        {
+            Process recorded = browser.BrowserSettings.Process;
+            int? port = browser.BrowserSettings.DebugPort;
+
+            AutomationEngine engine = browser.BrowserSettings.AutomationEngine;
+
+            if ((AutomationEngine.PuppeteerPort == engine || AutomationEngine.PuppeteerPortHW == engine) && null != port && null != recorded && true == recorded.HasExited)
+            {
+                Process owner = PortOwnerProcess(port.Value);
+
+                try
+                {
+                    // the process the browser moved to was started while the exited one ran. A process started
+                    // before or after that is another program on the same port. Holding the owner's handle keeps
+                    // its times and exit code readable should it exit later.
+                    if (null != owner && null != owner.SafeHandle && recorded.StartTime <= owner.StartTime && owner.StartTime <= recorded.ExitTime)
+                    {
+                        browser.BrowserSettings.Process = owner;
+
+                        GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"The [{browser.BrowserSettings.BrowserType}] process [{recorded.Id}] exited with code [{ExitCodeOf(recorded)}]. The browser is process [{owner.Id}], which holds debug port [{port}]", browser, GPALObjectType.Browser);
+                    }
+                }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                    // the port is held by a process this account may not open, so it is not followed
+                }
+                catch (InvalidOperationException)
+                {
+                    // the owner exited as it was read, or the exited process's times cannot be read, so it is not followed
+                }
+            }
+        }
+
+        /// <summary>
+        /// The exit code of a process that has exited, for a message.
+        /// </summary>
+        /// <param name="process">The process that has exited</param>
+        /// <returns>The exit code, or "not known" when it cannot be read</returns>
+        internal static string ExitCodeOf(Process process)
+        {
+            string retVal;
+
+            try
+            {
+                retVal = process.ExitCode.ToString();
+            }
+            catch (InvalidOperationException)
+            {
+                // the process was found by its id and its handle was not open when it exited
+                retVal = "not known";
+            }
 
             return retVal;
         }

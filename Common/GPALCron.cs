@@ -15,6 +15,7 @@
 // =============================================================================
 
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -80,6 +81,24 @@ namespace GenerallyPositive
                     Error = $"Cron [{expression}]: {Error}";
             }
         }
+
+        /// <summary>The minutes the cron names, 0 to 59, for a reader that sets the timetable elsewhere</summary>
+        internal int[] Minutes => Enumerable.Range(0, 60).Where(minute => minutes[minute]).ToArray();
+
+        /// <summary>The hours the cron names, 0 to 23</summary>
+        internal int[] Hours => Enumerable.Range(0, 24).Where(hour => hours[hour]).ToArray();
+
+        /// <summary>The days of the month the cron names, 1 to 31</summary>
+        internal int[] Days => Enumerable.Range(1, 31).Where(day => days[day]).ToArray();
+
+        /// <summary>The months the cron names, 1 to 12</summary>
+        internal int[] Months => Enumerable.Range(1, 12).Where(month => months[month]).ToArray();
+
+        /// <summary>The days of the week the cron names, 0 for Sunday to 6 for Saturday</summary>
+        internal int[] Weekdays => Enumerable.Range(0, 7).Where(weekday => weekdays[weekday]).ToArray();
+
+        /// <summary>True when a day field starts with * or ?, so a day must fit both day fields and not either</summary>
+        internal bool StarredDay => starredDay;
 
         /// <summary>
         /// The first time the cron names after the moment given.

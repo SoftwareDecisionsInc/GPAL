@@ -52,7 +52,7 @@ namespace GenerallyPositive.GPALForm
     /// </code>
     /// </example>
     /// <returns>Fluent interface to create your GPAL GUI</returns>
-    public partial class GPALForm : IAllowFormSettingsAndActions, IAllowFormActionsAndFillIn, IAllowCallBack
+    public partial class GPALForm : IAllowForEventFormSettings, IAllowFormActionsAndFillIn, IAllowCallBack
     {
         /// <summary>
         /// Delegate callback for the CallAfterFillIn EventHandler which will be invoked after each row of tokens is consumed.<br/>
@@ -146,6 +146,10 @@ namespace GenerallyPositive.GPALForm
             {
                 ControlList = new List<GPALControl>(),
             };
+
+            // the handlers given to WithCallback run from these two
+            FormSettings.myForm.FormClosing += RaiseFormClosing;
+            FormSettings.myForm.FormClosed += RaiseFormClosed;
 
             FormSettings.myForm.SuspendLayout();
             FormSettings.myForm.Left = FormSettings.left;

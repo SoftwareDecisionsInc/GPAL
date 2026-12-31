@@ -326,6 +326,8 @@ namespace GenerallyPositive.Browser
                 {
                     try
                     {
+                        BrowserHelper.FollowPortOwner(this);
+
                         if (true == closedWithBrowser || true == BrowserSettings.Process?.HasExited)
                             tabsLeft = 0;
                         else if (true == UsePuppeteer && true == BrowserSettings.HasPuppeteerCommunicator && false == PuppeteerCommunicator.HasTabs)
@@ -536,23 +538,31 @@ namespace GenerallyPositive.Browser
             }
         }
         /// <summary>
-        /// Used to specify the next GoTo command should open in a new tab. The new tab is then the active tab.<br/>
+        /// Opens a new tab and goes to the url there. The new tab is then the active tab.<br/>
+        /// A browser that is not open yet is launched and its first tab is used.<br/>
+        /// With no url the new tab opens on about:blank.<br/>
         /// Use .NextTab and .PreviousTab to navigate tabs.
-        /// Applies only once. Use .WithNewTab before each .GoTo to open in a new tab.
         /// </summary>
         /// <example>
         /// <code>
         ///     myBrowser
-        ///         .WithNewTab("http://www.google.com");
+        ///         .NewTab("http://www.google.com");
         ///         
-        /// // open a new tab in headless mode, then navigate in the new tab
+        /// // open a new tab, then navigate in the new tab
         ///     myBrowser
-        ///         .WithNewTab()
+        ///         .NewTab()
         ///         .Get("http://www.google.com");
         /// </code>
         /// </example>
         public IAllowBrowserActionOrAnySelector NewTab(GPALUrl url)
         {
+            // with no address the new tab opens on about:blank
+            if (null == url)
+            {
+                url = new GPALUrl();
+                url.ForUrl("about:blank");
+            }
+
             BrowserSettings.OpenInTab = true;
             BrowserSettings.Browser.GoTo(url);  // sets CurrentGPALUrl and records it as the new tab's
             return this;
@@ -1224,16 +1234,21 @@ namespace GenerallyPositive.Browser
                 GPAL.PublishSimpleEvent(GPALEventType.WARNING, "Skipped opening a window: the browser is gone", this, GPALObjectType.Browser);
             else
             {
-                // the new window is the page a storage action with no For runs on, with this GPALUrl's definitions
-                BrowserSettings.CurrentGPALUrl = URL;
-
                 string urlString = MagicHelper.GetFullUrl(URL?.Url, this, out _areRobotsAllowed);
 
                 if (false == AreRobotsAllowed && true == BrowserSettings.ObeyRobotsTxt)
                 {
                     GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"Visiting [{URL?.Url}] is disallowed by robots.txt and your request to honor it. Not going to URL. Workflow will fail.", this, GPALObjectType.Browser);
                     URL.ForUrl("https://google.com");
+                    urlString = URL.Url;
                 }
+
+                if (null != BrowserSettings.CrawlDelay)
+                    UrlHelper.WaitForCrawlDelay(urlString, this);
+
+                // the new window is the page a storage action with no For runs on, with this GPALUrl's definitions.
+                // It is recorded after the robots.txt checks, which may read robots.txt in a tab of their own
+                BrowserSettings.CurrentGPALUrl = URL;
 
                 if (UseOttoMagic)
                 {

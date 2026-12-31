@@ -1895,90 +1895,10 @@ namespace GenerallyPositive.Browser
             else if (true == browser.UsePuppeteer)  // OttoMagic never reaches here; it clicks with its own javascript
             {
                 string sessionId = browser.PuppeteerCommunicator.GetEffectiveSessionId();
+                int modifiers = (int)(modifierKeys & (ModifierKeys.Alt | ModifierKeys.Control | ModifierKeys.Windows | ModifierKeys.Shift));
 
-                string selector = webElement.Css;
-
-                string clickScript = null;
-
-                clickScript = $@"
-                        (() => {{
-                            try {{
-                                const sel =`{selector.Replace("'", "\\'")}`;
-
-                                const el = document.querySelector(sel) || document.evaluate(sel, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
-                                if (!el) return false;
-
-                                // clientX and clientY are viewport coordinates, so the scroll offset is not added
-                                const rect = el.getBoundingClientRect();
-                                const cx = rect.left + rect.width  / 2;
-                                const cy = rect.top  + rect.height / 2;
-
-                                const opts = {{ bubbles: true, cancelable: true, clientX: cx, clientY: cy, view: window, ctrlKey: {controlPressed.ToString().ToLower()}, altKey: {altPressed.ToString().ToLower()}, shiftKey: {shiftPressed.ToString().ToLower()} }};
-
-                                // === LEFT CLICK (or double) ===
-                                if ({(clickType == ClickType.LeftClick || clickType == ClickType.LeftDoubleClick).ToString().ToLower()}) {{
-                                    const count = {(clickType == ClickType.LeftDoubleClick ? 2 : 1)};
-                                    for (let i = 0; i < count; i++) {{
-                                        el.dispatchEvent(new MouseEvent('mousedown', {{...opts, button: 0, buttons: 1, detail: i+1}}));
-                                        el.dispatchEvent(new MouseEvent('mouseup',   {{...opts, button: 0, buttons: 0, detail: i+1}}));
-                                        el.dispatchEvent(new MouseEvent('click',     {{...opts, button: 0, detail: i+1}}));
-                                    }}
-                                    if (2 === count)
-                                        el.dispatchEvent(new MouseEvent('dblclick', {{...opts, button: 0, detail: 2}}));
-                                    return true;
-                                }}
-
-                                // === MIDDLE CLICK (eBay pop-under) ===
-                                if ({(clickType == ClickType.MiddleClick).ToString().ToLower()}) {{
-                                    el.dispatchEvent(new MouseEvent('mousedown', {{...opts, button: 1, buttons: 4}}));
-                                    el.dispatchEvent(new MouseEvent('mouseup',   {{...opts, button: 1, buttons: 0}}));
-                                    el.dispatchEvent(new MouseEvent('click',     {{...opts, button: 1}}));
-                                    return true;
-                                }}
-
-                                // === RIGHT CLICK (context menu) ===
-                                if ({(clickType == ClickType.RightClick).ToString().ToLower()}) {{
-                                    el.dispatchEvent(new MouseEvent('mousedown', {{...opts, button: 2, buttons: 2}}));
-                                    el.dispatchEvent(new MouseEvent('mouseup',   {{...opts, button: 2, buttons: 0}}));
-                                    el.dispatchEvent(new MouseEvent('contextmenu', {{...opts, button: 2}}));
-                                    return true;
-                                }}
-
-                                return false;
-                            }} catch(e) {{
-                                return false;
-                            }}
-                        }})();
-                ";
-
-                dynamic evaluated = browser.PuppeteerCommunicator.SendCommand<object>(DevToolsMethods.RuntimeEvaluate, new
-                {
-                    expression = clickScript,
-                    returnByValue = true
-                }, sessionId).GetAwaiter().GetResult();
-
-                // false when the element was not found or the script threw
-                clicked = true == "true".Equals(evaluated?.result?.value?.ToString(), StringComparison.OrdinalIgnoreCase);
-
-                //clickScript =
-                //    $@"
-                //        var theEvent = document.createEvent(""MouseEvent"");
-                //        theEvent.initMouseEvent(""{clickString}"", true, true, window, 0, 0, 0, {x}, {y}, {controlPressed.ToString().ToLower()}, {altPressed.ToString().ToLower()}, {shiftPressed.ToString().ToLower()}, false, 0, null);
-                //               let el = null;
-                //                const sel = `{selector.Replace("'", "\\'")}`;
-
-                //                const el = document.querySelector(sel) || document.evaluate(sel, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
-                //                if (!el) return false;
-                //                el.dispatchEvent(theEvent);
-                //    ";
-
-
-                //browser.PuppeteerCommunicator.SendCommand<object>(DevToolsMethods.RuntimeEvaluate, new
-                //{
-                //    expression = clickScript,
-                //    returnByValue = true
-                //}, sessionId).GetAwaiter().GetResult();
-
+                // the element GPAL found is the one clicked, so one inside a shadow root or a frame is clicked too
+                clicked = browser.PuppeteerCommunicator.JavaScriptClick(webElement, clickType, modifiers, sessionId).GetAwaiter().GetResult();
             }
 
             return clicked;

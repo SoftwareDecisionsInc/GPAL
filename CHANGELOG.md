@@ -1,6 +1,6 @@
 # Changelog
 
-Every release of GPAL, GPAL.Image, GPAL.OCR, GPAL.PDF, GPAL.SQLite, GPAL.MySQL and GPAL.PostgreSQL, newest first. The add-on packages are released only when their own code changes.
+Every release of GPAL, GPAL.Image, GPAL.OCR, GPAL.PDF, GPAL.SQLite, GPAL.MySQL, GPAL.PostgreSQL and GPAL.Runner, newest first. The add-on packages are released only when their own code changes.
 
 ## 2.0 (planned)
 
@@ -14,6 +14,65 @@ Members marked obsolete keep working through 1.x; 2.0 removes them.
 - RunCommand(), RunCommand(out string) and LastExitCode on GPAL.Network.SSH are removed; call RunCommand(out CommandResult)
 - JavaScriptResultStr and JavaScriptResultObj are removed; call WithScript(js) then ExecuteJavaScriptStr(out) or ExecuteJavaScriptObj(out)
 - GPAL.Mail Sent and LastError are removed; call Send(out MailResult) or Receive(out MailResult)
+- WithSelectFolder(bool) on GPAL.FileSelector is removed; call WithFileSelectorType(FileSelectorType)
+- WithHiddenDesktop(bool) on GPAL.Browser and GPAL.Application is removed; call WithHiddenDesktop() or WithHiddenDesktop(name)
+
+## 1.5.0
+
+### GPAL
+
+#### Added
+
+- GPAL.FileSelector WithFileSelectorType picks what the browse button opens: the Open dialog, the Save As dialog or the folder dialog
+- GPAL.File WithSubfolders makes a wildcard also match in the folders below its own, with or without going into junctions and links; SaveTo, CopyTo and MoveTo keep each file's path under the wildcard's folder
+- GPAL.TreeView CheckedNodes gives the nodes whose box is checked, at every depth
+- GPAL.TreeView ExpandAll and CollapseAll open and close every node, at every depth
+- GPAL.WindowsTask sets a Windows Task Scheduler task that starts a program with its own command line: on a cron, once, at logon or when the computer starts; Remove takes it away and GetTasks lists tasks by the start of their name
+- WithStartInTray opens a form that has WithMinimizeToTray in the tray, not on screen
+- A form's Restore brings it back up from the tray or the taskbar and puts it in front
+- GPAL.ListView SelectItem selects a row by its position and scrolls it into view
+- GPAL.ListView and GPAL.TreeView WithSelectionAlwaysShown keeps the selection highlighted while another control has the focus
+- GPAL.HiddenDesktop.AmIHidden is true when the program itself is running on a hidden desktop
+- GPAL.Form WithCallback takes a FormClosingEventHandler, which runs before the form closes and keeps it open when it sets Cancel, or a FormClosedEventHandler, which runs once it has closed; ForEvent names the event
+- GPAL.Cryptography GenerateKeyPair(out GPALKeys) makes a private key and its public key; ECDSAP384 and MLDSA65 sign and verify
+- WithRespectCrawlDelay on GPAL.Browser waits the Crawl-delay a site's robots.txt asks for between visits to that site, and hands back the delay of the site last gone to
+- GPAL.Runner runs workflow text while the program is running, from GPAL.RunnerWorkflow's WithText or WithFile, with WithVariables for the values that go in and come out; it needs the GPAL.Runner package
+
+#### Changed
+
+- WithHiddenDesktop("Default") is refused with an error, since Default is the desktop on the screen; the browser or application gets a hidden desktop of its own; GPAL.HiddenDesktop.Peek("Default") is refused too
+- GPAL.HiddenDesktop CloseEverything closes the browsers and applications GPAL has on the desktop with their own Close first, and then the other programs that were started on it; a program started on another desktop is left alone
+- GPAL.TreeView: before the tree is on screen, the last of Expand and Collapse on a node is what it shows
+- GPAL.FileSelector chooses a folder in the Windows Select Folder dialog
+- GPAL.Cryptography publishes its Hash and Verify lines as DEBUG events, not INFO
+- GPAL.Logger writes a log whose file name has no extension
+- GPAL.Logger writing to a database publishes no event of its own for each entry
+- A cancelled GPAL.FileSelector dialog keeps the earlier choice
+- WithObeyRobotsTxt reads robots.txt from a site's own port when the address names one
+- OpenWindow with WithObeyRobotsTxt on goes to google.com when robots.txt disallows the address, as GoTo does
+
+#### Fixed
+
+- PuppeteerPort follows a browser that moves to a second process
+- WithAutoUpdateWebDriver checks the driver in every driver folder a program uses
+- The PatchDriver stealth setting patches the driver on Puppeteer and OttoMagic launches
+- A JavaScript click on Puppeteer clicks an element inside a shadow root or a frame
+- A Puppeteer click that falls back to JavaScript keeps its modifier keys
+- A Puppeteer double click that falls back to JavaScript raises the dblclick event
+- An event published from inside an event handler goes to the console and loggers only
+- A Puppeteer click that reloads the frame it is in finishes without an exception
+- Smaller fixes to exit codes on .NET Framework, Firefox and Chrome profile folders, and GPAL.ComboBox items
+
+#### Deprecated
+
+- WithSelectFolder(bool) on GPAL.FileSelector; call WithFileSelectorType(FileSelectorType)
+- WithHiddenDesktop(bool) on GPAL.Browser and GPAL.Application; WithHiddenDesktop() gives a desktop of its own, WithHiddenDesktop(name) a shared one, and leaving it out is not hidden
+
+### GPAL.Runner
+
+#### Added
+
+- First release: the C# compiler for GPAL.Runner, with Microsoft.CodeAnalysis.CSharp.Scripting; register it once at startup with GPALRunner.Register()
 
 ## 1.4.0
 

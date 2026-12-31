@@ -15,7 +15,9 @@
 // =============================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 using static GenerallyPositive.Enums;
 
@@ -23,6 +25,106 @@ namespace GenerallyPositive.GPALForm
 {
     public partial class GPALForm
     {
+        /// <summary>
+        /// Sets a handler for the form closing. A FormClosingEventHandler runs before the form closes, and keeps it
+        /// open when it sets Cancel. A FormClosedEventHandler runs once the form has closed.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// GPAL.Form
+        ///     .WithTitle("Form Closing Test")
+        ///     .WithCallback&lt;FormClosingEventHandler&gt;(OnClosing)
+        ///     .WithFormControl(gPALLabel)
+        ///     .ShowDialog();
+        /// </code>
+        /// </example>
+        /// <param name="handler">A FormClosingEventHandler or a FormClosedEventHandler</param>
+        /// <returns>Fluent interface to name the event or create your GPAL GUI</returns>
+        public IAllowForEventFormSettings WithCallback<TDelegate>(TDelegate handler)
+            where TDelegate : Delegate
+        {
+            lastFormCallback = handler is FormClosingEventHandler || handler is FormClosedEventHandler ? handler : null;
+
+            callbackRefused = null == lastFormCallback;
+
+            if (null != lastFormCallback)
+                formCallbacks.Add(lastFormCallback);
+            else
+                GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"A form takes a FormClosingEventHandler or a FormClosedEventHandler, so the [{handler?.GetType().Name}] handler was not added", this, GPALObjectType.GPALForm);
+
+            return this;
+        }
+
+        /// <summary>
+        /// Names the form event the handler given to WithCallback just before this is for.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// GPAL.Form
+        ///     .WithTitle("Form Closed Test")
+        ///     .WithCallback&lt;FormClosedEventHandler&gt;(OnClosed)
+        ///     .ForEvent(ControlEventType.FormClosed)
+        ///     .WithFormControl(gPALLabel)
+        ///     .ShowDialog();
+        /// </code>
+        /// </example>
+        /// <param name="eventType">FormClosing or FormClosed</param>
+        /// <returns>Fluent interface to create your GPAL GUI</returns>
+        public IAllowFormSettingsAndActions ForEvent(ControlEventType eventType)
+        {
+            bool fits = (ControlEventType.FormClosing == eventType && lastFormCallback is FormClosingEventHandler)
+                     || (ControlEventType.FormClosed == eventType && lastFormCallback is FormClosedEventHandler);
+
+            // a handler WithCallback refused has had its error there
+            if (null == lastFormCallback && true == callbackRefused)
+                callbackRefused = false;
+            else if (null == lastFormCallback)
+                GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"ForEvent [{eventType}] has no handler before it. Add one with WithCallback first", this, GPALObjectType.GPALForm);
+            else if (false == fits)
+            {
+                GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"A [{lastFormCallback.GetType().Name}] handler does not fit a form's [{eventType}] event, so it was taken off", this, GPALObjectType.GPALForm);
+                formCallbacks.Remove(lastFormCallback);
+            }
+
+            lastFormCallback = null;
+
+            return this;
+        }
+
+        /// <summary>
+        /// The handlers given to WithCallback. Each runs on the event its type is for.
+        /// </summary>
+        private readonly List<Delegate> formCallbacks = new List<Delegate>();
+
+        /// <summary>
+        /// The handler the last WithCallback added, which a ForEvent straight after it names the event for.
+        /// </summary>
+        private Delegate lastFormCallback;
+        // true when the WithCallback just before refused its handler
+        private bool callbackRefused;
+
+        /// <summary>
+        /// Runs every FormClosingEventHandler given to WithCallback.
+        /// </summary>
+        /// <param name="sender">The form</param>
+        /// <param name="e">Why the form is closing, and whether it stays open</param>
+        private void RaiseFormClosing(object sender, FormClosingEventArgs e)
+        {
+            foreach (FormClosingEventHandler handler in formCallbacks.OfType<FormClosingEventHandler>().ToList())
+                handler(sender, e);
+        }
+
+        /// <summary>
+        /// Runs every FormClosedEventHandler given to WithCallback.
+        /// </summary>
+        /// <param name="sender">The form</param>
+        /// <param name="e">Why the form closed</param>
+        private void RaiseFormClosed(object sender, FormClosedEventArgs e)
+        {
+            foreach (FormClosedEventHandler handler in formCallbacks.OfType<FormClosedEventHandler>().ToList())
+                handler(sender, e);
+        }
+
         /// <summary>
         /// Define the initial width of your GPAL form
         /// </summary>
@@ -239,6 +341,8 @@ namespace GenerallyPositive.GPALForm
             {
                 bool inTray = false;
 
+                FormSettings.HasTray = true;
+
                 // however the form comes back, the icon's double-click, Alt+Tab or code, its taskbar button comes back
                 form.Resize += (sender, e) =>
                 {
@@ -270,18 +374,53 @@ namespace GenerallyPositive.GPALForm
                         restore();
                 });
 
-                // started by Windows at logon: the form opens minimized, which sends it to the tray
-                if (RunAt.Logon == GPALStartup.StartedAt)
+                // started by Windows at logon, or set to with WithStartInTray: the form opens minimized, which sends it
+                // to the tray
+                form.Load += (sender, e) =>
                 {
-                    form.Load += (sender, e) => form.WindowState = FormWindowState.Minimized;
-                    // the taskbar adds the button once the window first shows, which can come after the minimize took it away
-                    form.Shown += (sender, e) => form.BeginInvoke((Action)(() =>
-                    {
-                        if (true == inTray)
-                            GPALTray.SetTaskbarButton(form.Handle, false);
-                    }));
-                }
+                    if (RunAt.Logon == GPALStartup.StartedAt || true == FormSettings.StartInTray)
+                        form.WindowState = FormWindowState.Minimized;
+                };
+                // the taskbar adds the button once the window first shows, which can come after the minimize took it away
+                form.Shown += (sender, e) => form.BeginInvoke((Action)(() =>
+                {
+                    if (true == inTray)
+                        GPALTray.SetTaskbarButton(form.Handle, false);
+                }));
             }
+
+            return this;
+        }
+        /// <summary>
+        /// Opens the form in the tray, not on screen: the tray icon shows, there is no taskbar button, and a
+        /// double-click on the icon brings the form up. For a form that has <see cref="WithMinimizeToTray(IGPALTray)"/>,
+        /// set before it or after it. Without a tray the form opens on screen and a WARNING says so.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// GPAL.Form
+        ///     .WithTitle("FilingWatcher")
+        ///     .WithMinimizeToTray(tray)
+        ///     .WithStartInTray(true)
+        ///     .ShowDialog();
+        /// </code>
+        /// </example>
+        /// <param name="enable"><c>true</c> to open the form in the tray; <c>false</c> to open it on screen.</param>
+        /// <returns>Fluent interface for defining your GPAL form</returns>
+        public IAllowFormSettingsAndActions WithStartInTray(bool enable = true)
+        {
+            GPALFormForm form = FormSettings.myForm;
+
+            // the form says so once, as it loads, when it was set to open in the tray and has none
+            if (false == FormSettings.StartInTrayChecked)
+                form.Load += (sender, e) =>
+                {
+                    if (true == FormSettings.StartInTray && false == FormSettings.HasTray)
+                        GPAL.PublishSimpleEvent(GPALEventType.WARNING, "WithStartInTray needs WithMinimizeToTray to give the form a tray, so the form opens on screen", this, GPALObjectType.GPALForm);
+                };
+
+            FormSettings.StartInTrayChecked = true;
+            FormSettings.StartInTray = enable;
 
             return this;
         }

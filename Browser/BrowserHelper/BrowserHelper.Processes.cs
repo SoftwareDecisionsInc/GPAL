@@ -106,14 +106,14 @@ namespace GenerallyPositive.Browser
         }
 
         /// <summary>
-        /// Kills all known webdriver processes (geckodriver, chromedriver, MSEdgeDriver) and resets
-        /// the "already updating" driver-update flag.
+        /// Kills all known webdriver processes (geckodriver, chromedriver, MSEdgeDriver), so the next launch
+        /// readies its driver again.
         /// </summary>
         /// <returns>An array of KillProcessesResult, one per webdriver process name attempted</returns>
         public static KillProcessesResult[] KillAllRunningWebDrivers()
         {
             List<KillProcessesResult> result = new List<KillProcessesResult>();
-            alreadyUpdating = false;
+            DriverHelper.ForgetDrivers();
 
             try
             {
@@ -254,6 +254,9 @@ namespace GenerallyPositive.Browser
         {
             try
             {
+                // a browser that moved to a second process is asked, waited on and ended as that process
+                FollowPortOwner(aBrowser);
+
                 if (true == aBrowser.UsePuppeteer)
                 {
                     // Browser.close is CDP's own orderly shutdown. Not over a dead connection: a browser that ended
@@ -345,6 +348,20 @@ namespace GenerallyPositive.Browser
 
             try
             {
+                // When the program exits, every browser is asked to close before any of them is waited on. .NET
+                // Framework ends the process about two seconds into its exit, and a browser that was asked closes
+                // without this process.
+                if (null == browser)
+                {
+                    foreach (Browser each in GPAL.Browsers)
+                        CloseBrowserGracefully(each);
+
+                    // every browser has been asked, so its driver has nothing left to do and is ended here, inside
+                    // those two seconds
+                    foreach (Browser each in GPAL.Browsers.Where(each => true == each.UseSelenium))
+                        EndDriver(each.BrowserSettings);
+                }
+
                 // the browser being closed, or every browser when the program exits. There are none when the program
                 // used only forms, the converter or applications.
                 foreach (Browser aBrowser in GPAL.Browsers)
@@ -355,7 +372,8 @@ namespace GenerallyPositive.Browser
                             // Ask before killing. A killed browser records a crash, and Chromium then reopens the
                             // previous tabs regardless of session.restore_on_startup. It also holds the profile long
                             // enough to write its Preferences over GPAL's.
-                            CloseBrowserGracefully(aBrowser);
+                            if (null != browser)
+                                CloseBrowserGracefully(aBrowser);
 
                             if (null != aBrowser.BrowserSettings.Process)
                                 try
@@ -380,12 +398,12 @@ namespace GenerallyPositive.Browser
 
                             // The webdriver process is ours and holds no profile, so it is ended once its browser is
                             // closed, by its process id. Drivers other programs run are left alone. The next launch
-                            // checks its driver for an update again.
+                            // readies its driver again.
                             if (true == aBrowser.UseSelenium)
                             {
                                 GPAL.PublishSimpleEvent(GPALEventType.INFO, ">>> Disposing browser driver");
 
-                                alreadyUpdating = false;
+                                DriverHelper.ForgetDriver(aBrowser.BrowserSettings);
 
                                 EndDriver(aBrowser.BrowserSettings);
                             }

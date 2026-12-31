@@ -279,9 +279,11 @@ namespace GenerallyPositive.Browser
         }
 
         /// <summary>
-        /// Writes the download preferences into an existing Chrome profile and returns the previous values.<br/>
+        /// Writes the download preferences into a Chrome profile and returns the previous values.<br/>
         /// The download prompt and pdf viewer cannot be set over CDP or the extension, only in the profile. Chrome
-        /// rewrites this file on exit, so it must not be running on this profile.
+        /// rewrites this file on exit, so it must not be running on this profile.<br/>
+        /// A user data directory Chrome has never run on has no Preferences file. Its Default profile's file is
+        /// created here with these preferences, and Chrome adds the rest on its first run.
         /// </summary>
         /// <param name="profileDirectory">The profile to write to</param>
         /// <param name="downloadDirectory">Where downloads should be saved, or null to leave it alone</param>
@@ -293,6 +295,15 @@ namespace GenerallyPositive.Browser
             Dictionary<string, JToken> previous = null;
             string preferencesPath = PreferencesFileFor(profileDirectory);
             string restorePath = null == profileDirectory ? null : Path.Combine(profileDirectory, RestoreFileName);
+
+            // Chrome writes Local State into every user data directory it runs on. A directory with no Local State
+            // and no Preferences file, its own or in a profile folder under it, has never been run on, or is not
+            // there yet, and Chrome will run its Default profile.
+            bool neverRunOn = null == preferencesPath && false == string.IsNullOrEmpty(profileDirectory) && false == File.Exists(Path.Combine(profileDirectory, "Local State"))
+                              && (false == Directory.Exists(profileDirectory) || false == Array.Exists(Directory.GetDirectories(profileDirectory), folder => File.Exists(Path.Combine(folder, "Preferences"))));
+
+            if (true == neverRunOn)
+                preferencesPath = Path.Combine(profileDirectory, "Default", "Preferences");
 
             // A restore file left behind means a run on this profile ended without its Close, so its values were
             // never put back. Put them back first, so they are what this run saves and later restores.
@@ -308,7 +319,7 @@ namespace GenerallyPositive.Browser
             else
                 try
                 {
-                    JObject preferences = JObject.Parse(File.ReadAllText(preferencesPath));
+                    JObject preferences = true == neverRunOn ? new JObject() : JObject.Parse(File.ReadAllText(preferencesPath));
 
                     previous = new Dictionary<string, JToken>();
                     foreach (string key in downloadPreferenceKeys)
@@ -331,6 +342,9 @@ namespace GenerallyPositive.Browser
                     if (false == string.IsNullOrEmpty(downloadDirectory))
                         SetByPath(preferences, "download.default_directory",
                             downloadDirectory == Path.GetPathRoot(downloadDirectory) ? downloadDirectory : downloadDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+                    if (true == neverRunOn)
+                        Directory.CreateDirectory(Path.GetDirectoryName(preferencesPath));
 
                     File.WriteAllText(preferencesPath, JsonConvert.SerializeObject(preferences));   // not JToken.ToString(Formatting), whose overload binds against whichever Newtonsoft the host app loaded
 

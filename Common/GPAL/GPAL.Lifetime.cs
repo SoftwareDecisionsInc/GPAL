@@ -185,13 +185,14 @@ namespace GenerallyPositive
                 }
             }
 
-            // Normal exit returns 0 on net48. The process is already ending here. On .NET 10, Environment.Exit
-            // called inside the ProcessExit handler waits for the shutdown that is running this handler, so the
-            // process never terminates.
+            // Normal exit on net48 ends with the exit code the program set in Environment.ExitCode, which is 0 when
+            // it set none. The process is already ending here. On .NET 10, Environment.Exit called inside the
+            // ProcessExit handler waits for the shutdown that is running this handler, so the process never
+            // terminates.
             if (true == reason.Equals("Process Exit or console X"))
             {
 #if !NET
-                Environment.Exit(0);
+                Environment.Exit(Environment.ExitCode);
 #endif
             }
             else

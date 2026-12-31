@@ -23,8 +23,9 @@ namespace GenerallyPositive.GPALForm
 {
     /// <summary>
     /// A file/folder selector control instantiated with GPAL.FileSelector for use on GPAL forms.
-    /// Displays a button which, when clicked, opens an <see cref="OpenFileDialog"/> or
-    /// <see cref="FolderBrowserDialog"/> (depending on <see cref="WithSelectFolder(bool)"/>) and
+    /// Displays a button which, when clicked, opens the dialog that
+    /// <see cref="WithFileSelectorType(FileSelectorType)"/> names: an <see cref="OpenFileDialog"/> [default], a
+    /// <see cref="SaveFileDialog"/> or the Windows folder dialog. It then
     /// raises its callbacks with a <see cref="FileSelectorEventArgs"/> once the dialog closes.
     /// </summary>
     /// <example>
@@ -40,7 +41,7 @@ namespace GenerallyPositive.GPALForm
         internal string _title = "Select File/Folder";
         internal string _initialDirectory = "";
         internal string _filter = "All files (*.*)|*.*";
-        internal bool _selectFolder = false;       // true = FolderBrowserDialog, false = OpenFileDialog
+        internal FileSelectorType _fileSelectorType = FileSelectorType.OpenFile;   // the dialog the browse button opens
         internal bool _multiSelect = false;
         internal bool _compact = false;
         internal string _placeholder = "";
@@ -75,8 +76,7 @@ namespace GenerallyPositive.GPALForm
         }
 
         /// <summary>
-        /// Sets the file type filter used by the <see cref="OpenFileDialog"/> when
-        /// <see cref="WithSelectFolder(bool)"/> is <c>false</c>.
+        /// Sets the file type filter used by the <see cref="OpenFileDialog"/> or <see cref="SaveFileDialog"/>.
         /// </summary>
         /// <param name="filter">The dialog filter string. If null/whitespace, defaults to "All files (*.*)|*.*".</param>
         /// <returns>Fluent interface to define more settings.</returns>
@@ -87,20 +87,45 @@ namespace GenerallyPositive.GPALForm
         }
 
         /// <summary>
-        /// Sets whether the control opens a <see cref="FolderBrowserDialog"/> (folder selection) or an
-        /// <see cref="OpenFileDialog"/> (file selection).
+        /// Sets what the browse button opens.<br/>
+        /// FileSelectorType.OpenFile [default] opens an <see cref="OpenFileDialog"/>, to choose a file that exists.<br/>
+        /// FileSelectorType.SaveFile opens a <see cref="SaveFileDialog"/>, to name a file to write, which may not
+        /// exist yet. Windows asks before a file that exists is chosen.<br/>
+        /// FileSelectorType.Folder opens the Windows folder dialog with its Select Folder button.
         /// </summary>
-        /// <param name="folderMode"><c>true</c> to select folders; <c>false</c> [default] to select files.</param>
+        /// <example>
+        /// <code>
+        ///     static GPALFileSelector reportFile = (GPALFileSelector)GPAL.FileSelector
+        ///         .WithFileSelectorType(FileSelectorType.SaveFile)
+        ///         .WithFilter("PDF files (*.pdf)|*.pdf")
+        ///         .WithName("reportFile")
+        ///         .ToGPALObject();
+        /// </code>
+        /// </example>
+        /// <param name="fileSelectorType">The dialog to open.</param>
         /// <returns>Fluent interface to define more settings.</returns>
-        public IAllowFileSelectorControlSettings WithSelectFolder(bool folderMode)
+        public IAllowFileSelectorControlSettings WithFileSelectorType(FileSelectorType fileSelectorType)
         {
-            _selectFolder = folderMode;
+            _fileSelectorType = fileSelectorType;
             return this;
         }
 
         /// <summary>
-        /// Sets whether the file dialog allows selecting multiple files. Has no effect when
-        /// <see cref="WithSelectFolder(bool)"/> is <c>true</c>.
+        /// Sets whether the control opens the Windows folder dialog (folder selection) or an
+        /// <see cref="OpenFileDialog"/> (file selection). <see cref="WithFileSelectorType(FileSelectorType)"/>
+        /// replaces it.
+        /// </summary>
+        /// <param name="folderMode"><c>true</c> to select folders; <c>false</c> to select files.</param>
+        /// <returns>Fluent interface to define more settings.</returns>
+        [Obsolete("Use WithFileSelectorType. WithSelectFolder is removed in 2.0.")]
+        public IAllowFileSelectorControlSettings WithSelectFolder(bool folderMode)
+        {
+            _fileSelectorType = folderMode ? FileSelectorType.Folder : FileSelectorType.OpenFile;
+            return this;
+        }
+
+        /// <summary>
+        /// Sets whether the file dialog allows selecting multiple files. Applies to FileSelectorType.OpenFile only.
         /// </summary>
         /// <param name="allowMulti"><c>true</c> to allow multiple file selection.</param>
         /// <returns>Fluent interface to define more settings.</returns>
@@ -138,7 +163,7 @@ namespace GenerallyPositive.GPALForm
         /// <example>
         /// <code>
         ///     static GPALFileSelector chromeProfile = (GPALFileSelector)GPAL.FileSelector
-        ///         .WithSelectFolder(true)
+        ///         .WithFileSelectorType(FileSelectorType.Folder)
         ///         .WithSelectedPath(@"C:\profiles\chrome\signedin")
         ///         .WithName("chromeProfile")
         ///         .ToGPALObject();
@@ -160,7 +185,7 @@ namespace GenerallyPositive.GPALForm
 
         public string SelectedPath => _selectedPath;
         /// <summary>
-        /// All paths selected in the most recent dialog.
+        /// All paths selected in the most recent dialog that was not cancelled, or the one path typed or set since.
         /// </summary>
         public IReadOnlyList<string> SelectedPaths => _selectedPaths.AsReadOnly();
 
@@ -168,19 +193,15 @@ namespace GenerallyPositive.GPALForm
         /// Records the paths chosen in the selection dialog and refreshes the displayed text via
         /// <see cref="SyncDisplay"/>. Called after the dialog is closed.
         /// </summary>
-        /// <param name="paths">The selected paths, or <c>null</c>/empty if none were selected.</param>
+        /// <param name="paths">The selected paths, or <c>null</c>/empty if the dialog was cancelled, which keeps the selection as it is.</param>
         internal void UpdateSelection(string[] paths)
         {
-            _selectedPaths.Clear();
             if (paths != null && paths.Length > 0)
             {
+                _selectedPaths.Clear();
                 _selectedPaths.AddRange(paths);
                 _selectedPath = paths[0];
                 SyncDisplay();
-            }
-            else
-            {
-                _selectedPath = "";
             }
         }
         /// <summary>
@@ -190,12 +211,12 @@ namespace GenerallyPositive.GPALForm
         /// describing the dialog result. Called after the selection dialog is closed.
         /// </summary>
         /// <param name="cancelled"><c>true</c> if the dialog was cancelled.</param>
-        /// <param name="paths">The selected paths, or <c>null</c>/empty if none were selected.</param>
+        /// <param name="paths">The selected paths, or <c>null</c>/empty if the dialog was cancelled, which keeps the selection as it is.</param>
         internal void NotifySelection(bool cancelled, string[] paths)
         {
             UpdateSelection(paths);
 
-            var args = new FileSelectorEventArgs(cancelled, SelectedPath, paths);
+            var args = new FileSelectorEventArgs(cancelled, SelectedPath, _selectedPaths.ToArray());
 
             foreach (var (evt, handler) in Callbacks)
             {

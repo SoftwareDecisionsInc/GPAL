@@ -292,8 +292,9 @@ namespace GenerallyPositive
 
             // Generate filename based on pattern
             string timestamp = string.Empty;
-            string fileExtension = Filename.Split('.').Last();
-            string filenameWithoutExtension = Filename.Substring(0, Filename.LastIndexOf('.'));
+            // a name with no period has no extension, and is written as it is
+            string fileExtension = Path.GetExtension(Filename);
+            string filenameWithoutExtension = Filename.Substring(0, Filename.Length - fileExtension.Length);
 
             switch (FilenamePattern)
             {
@@ -391,7 +392,7 @@ namespace GenerallyPositive
             if (!string.IsNullOrEmpty(timestamp))
                 filenameWithoutExtension = $"{filenameWithoutExtension}_{timestamp}";
 
-            return Path.Combine(logDirectory, $"{filenameWithoutExtension}.{fileExtension}");
+            return Path.Combine(logDirectory, $"{filenameWithoutExtension}{fileExtension}");
         }
         /// <summary>
         /// Translates a <see cref="LogDateFormat"/> value into the corresponding <see cref="DateTime"/> format string.
@@ -531,8 +532,8 @@ namespace GenerallyPositive
                 foreach (string entry in entries)
                     rows.AddRow(new List<string> { $"{entryType} {Delimiter ?? "|"} {entry}" });
 
-                converter.WithInput(rows);
-                converter.SaveTo(Database);
+                // The database writes the rows, one for each entry.
+                Database.Create.ClearParameters.WithParameterGrid(rows).Execute(out int written);
             }
             else if (false == noTargetReported)
             {

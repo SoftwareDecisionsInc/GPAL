@@ -114,6 +114,8 @@ namespace GenerallyPositive.Browser
             bool elementNotRendered = false;
             bool forceJavscript = false;
             bool jsSuccess = false;
+            // the name of the selector being worked, or the element's CSS path when there is none
+            string elementName = Browser.CurrentUOW?.CurrentSelector?.Name ?? element.Css;
             bool isInFrame = CurrentContextId.HasValue;
             string effectiveSessionId = isInFrame && !string.IsNullOrEmpty(CurrentFrameSessionId)
                 ? CurrentFrameSessionId
@@ -194,7 +196,7 @@ namespace GenerallyPositive.Browser
 
                             if (false == string.IsNullOrEmpty(coveredBy))
                             {
-                                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"CDP [{clickType}] on [{element.TagName}][{element.Css}] would land on [{coveredBy}], which covers it at [{x},{y}]. Falling back to JavaScript.", this, GPALObjectType.PuppeteerClient);
+                                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"CDP [{clickType}] on [{element.TagName}][{elementName}] would land on [{coveredBy}], which covers it at [{x},{y}]. Falling back to JavaScript.", this, GPALObjectType.PuppeteerClient);
                                 forceJavscript = true;
                             }
                             else
@@ -240,7 +242,7 @@ namespace GenerallyPositive.Browser
                         {
                             // the box model is viewport relative, so a negative coordinate means the element sits
                             // outside the viewport and a dispatched mouse event there would land on nothing
-                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"CDP [{clickType}] has no on-screen point for [{element.TagName}][{element.Css}] at [{x},{y}]. Falling back to JavaScript.", this, GPALObjectType.PuppeteerClient);
+                            GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"CDP [{clickType}] has no on-screen point for [{element.TagName}][{elementName}] at [{x},{y}]. Falling back to JavaScript.", this, GPALObjectType.PuppeteerClient);
                             forceJavscript = true;
                         }
                     }
@@ -249,7 +251,7 @@ namespace GenerallyPositive.Browser
                 {
                     // No box model: the element is gone and its stored rect is stale, so do not click.
                     elementGone = true;
-                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{element.TagName}][{element.Css}] is no longer on the page, so it was not clicked", this, GPALObjectType.PuppeteerClient);
+                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"[{element.TagName}][{elementName}] is no longer on the page, so it was not clicked", this, GPALObjectType.PuppeteerClient);
                 }
                 else
                 {
@@ -328,7 +330,7 @@ namespace GenerallyPositive.Browser
                     }
                     else if (true == elementNotRendered)
                     {
-                        GPAL.PublishSimpleEvent(GPALEventType.INFO, $"CDP [{clickType}] has no point to click for [{element.TagName}][{element.Css}]. Element is not rendered, so it has no position on the page. Falling back to JavaScript.", this, GPALObjectType.PuppeteerClient);
+                        GPAL.PublishSimpleEvent(GPALEventType.INFO, $"CDP [{clickType}] has no point to click for [{element.TagName}][{elementName}]. Element is not rendered, so it has no position on the page. Falling back to JavaScript.", this, GPALObjectType.PuppeteerClient);
                         forceJavscript = true;
                     }
                     else
@@ -345,86 +347,9 @@ namespace GenerallyPositive.Browser
             }
 
             // JS fallback when CDP fails
-            // No JavaScript fallback for a gone element; its selector could match a different element on the new page.
+            // A gone element has nothing to click.
             if (false == GPAL.NoFallbackRecoveryActions && false == elementGone && (false == cdpSuccess || true == forceJavscript))
-            {
-                bool byCss = false == string.IsNullOrEmpty(element.Css);
-                string selector = true == byCss ? element.Css : element.Xpath;
-
-                if (string.IsNullOrEmpty(selector))
-                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Fallback JavaScript failed: No valid XPath or CSS selector for [{element.TagName}]", this, GPALObjectType.PuppeteerClient);
-
-                var clickScript = $@"
-                            (() => {{
-                                try {{
-                                    const sel = `{selector.Replace("'", "\\'")}`;
-
-                                    // querySelector for CSS, document.evaluate for XPath; document.evaluate
-                                    // throws on CSS.
-                                    const el = {(true == byCss ? "document.querySelector(sel)" : "document.evaluate(sel, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue")};
-                                    if (!el) return false;
-
-                                    // getBoundingClientRect is already viewport relative, which is what clientX and
-                                    // clientY are defined as. adding the scroll offset turns them into document
-                                    // coordinates and any handler that hit tests the event reads the wrong point
-                                    const rect = el.getBoundingClientRect();
-                                    const cx = rect.left + rect.width  / 2;
-                                    const cy = rect.top  + rect.height / 2;
-
-                                    const opts = {{ bubbles: true, cancelable: true, clientX: cx, clientY: cy, view: window }};
-
-                                    // === LEFT CLICK (or double) ===
-                                    if ({(clickType == ClickType.LeftClick || clickType == ClickType.LeftDoubleClick).ToString().ToLower()}) {{
-                                        const count = {(clickType == ClickType.LeftDoubleClick ? 2 : 1)};
-                                        for (let i = 0; i < count; i++) {{
-                                            el.dispatchEvent(new MouseEvent('mousedown', {{...opts, button: 0, buttons: 1}}));
-                                            el.dispatchEvent(new MouseEvent('mouseup',   {{...opts, button: 0, buttons: 0}}));
-                                            el.dispatchEvent(new MouseEvent('click',     {{...opts, button: 0, detail: i+1}}));
-                                        }}
-                                        return true;
-                                    }}
-
-                                    // === MIDDLE CLICK (eBay pop-under) ===
-                                    if ({(clickType == ClickType.MiddleClick).ToString().ToLower()}) {{
-                                        el.dispatchEvent(new MouseEvent('mousedown', {{...opts, button: 1, buttons: 4}}));
-                                        el.dispatchEvent(new MouseEvent('mouseup',   {{...opts, button: 1, buttons: 0}}));
-                                        el.dispatchEvent(new MouseEvent('click',     {{...opts, button: 1}}));
-                                        return true;
-                                    }}
-
-                                    // === RIGHT CLICK (context menu) ===
-                                    if ({(clickType == ClickType.RightClick).ToString().ToLower()}) {{
-                                        el.dispatchEvent(new MouseEvent('mousedown', {{...opts, button: 2, buttons: 2}}));
-                                        el.dispatchEvent(new MouseEvent('mouseup',   {{...opts, button: 2, buttons: 0}}));
-                                        el.dispatchEvent(new MouseEvent('contextmenu', {{...opts, button: 2}}));
-                                        return true;
-                                    }}
-
-                                    return false;
-                                }} catch(e) {{
-                                    return false;
-                                }}
-                            }})();
-                            ";
-
-                if (false == string.IsNullOrEmpty(selector))
-                {
-                    dynamic jsResult = await SendCommand<object>(DevToolsMethods.RuntimeEvaluate, new
-                    {
-                        expression = clickScript,
-                        objectGroup = "node",
-                        contextId = CurrentContextId,
-                        returnByValue = true
-                    }, sessionId).ConfigureAwait(false);
-
-                    responses.Add(jsResult);
-
-                    // the script returns false when it cannot find the element or the click type has no branch
-                    // value is a Newtonsoft JValue, never a bool, so it is read as text
-                    if (true == "true".Equals(jsResult?.result?.value?.ToString(), StringComparison.OrdinalIgnoreCase))
-                        jsSuccess = true;
-                }
-            }
+                jsSuccess = await JavaScriptClick(element, clickType, modifiers, sessionId, responses).ConfigureAwait(false);
 
             // Log which path sent the click: CDP, JavaScript, or neither. Neither is a WARNING.
             string clickPath = true == cdpSuccess ? "CDP" : true == jsSuccess ? "JavaScript" : "nothing";
@@ -432,7 +357,7 @@ namespace GenerallyPositive.Browser
             // A gone element already published its warning.
             if (false == elementGone)
                 GPAL.PublishSimpleEvent(true == cdpSuccess || true == jsSuccess ? GPALEventType.INFO : GPALEventType.WARNING,
-                    $"Puppeteer [{clickType}] [{element.TagName}][{Browser.CurrentUOW?.CurrentSelector?.Name ?? element.Css}] w/modifiers [{((PuppeteerClient)PuppeteerClient).GetModifiersString(modifiers)}] dispatched by [{clickPath}]",
+                    $"Puppeteer [{clickType}] [{element.TagName}][{elementName}] w/modifiers [{((PuppeteerClient)PuppeteerClient).GetModifiersString(modifiers)}] dispatched by [{clickPath}]",
                     this, GPALObjectType.PuppeteerCommunicator);
         }
         /// <summary>
@@ -530,6 +455,78 @@ namespace GenerallyPositive.Browser
             bool gone = false == "true".Equals(isConnected, StringComparison.OrdinalIgnoreCase);
 
             return gone;
+        }
+
+        // Clicks the element GPAL holds by dispatching the mouse events on it from script, so an element inside a
+        // shadow root or a frame is clicked the same as any other. modifiers is the CDP bitmask: Alt 1, Ctrl 2,
+        // Meta 4, Shift 8. False when the element is not in a document, the click type has no events or the script
+        // threw.
+        internal async Task<bool> JavaScriptClick(GPALElement element, ClickType clickType, int modifiers, string sessionId, List<dynamic> responses = null)
+        {
+            string clickFunction = $@"
+                function() {{
+                    try {{
+                        if (!this.isConnected) return false;
+
+                        // getBoundingClientRect is already viewport relative, which is what clientX and clientY
+                        // are defined as
+                        const rect = this.getBoundingClientRect();
+                        const cx = rect.left + rect.width  / 2;
+                        const cy = rect.top  + rect.height / 2;
+
+                        // composed lets the events cross out of a shadow root, as a real click's do
+                        const opts = {{ bubbles: true, cancelable: true, composed: true, clientX: cx, clientY: cy, view: window,
+                                       altKey: {(0 != (modifiers & 1)).ToString().ToLower()}, ctrlKey: {(0 != (modifiers & 2)).ToString().ToLower()},
+                                       metaKey: {(0 != (modifiers & 4)).ToString().ToLower()}, shiftKey: {(0 != (modifiers & 8)).ToString().ToLower()} }};
+
+                        // === LEFT CLICK (or double) ===
+                        if ({(clickType == ClickType.LeftClick || clickType == ClickType.LeftDoubleClick).ToString().ToLower()}) {{
+                            const count = {(clickType == ClickType.LeftDoubleClick ? 2 : 1)};
+                            for (let i = 0; i < count; i++) {{
+                                this.dispatchEvent(new MouseEvent('mousedown', {{...opts, button: 0, buttons: 1, detail: i+1}}));
+                                this.dispatchEvent(new MouseEvent('mouseup',   {{...opts, button: 0, buttons: 0, detail: i+1}}));
+                                this.dispatchEvent(new MouseEvent('click',     {{...opts, button: 0, detail: i+1}}));
+                            }}
+                            if (2 === count)
+                                this.dispatchEvent(new MouseEvent('dblclick', {{...opts, button: 0, detail: 2}}));
+                            return true;
+                        }}
+
+                        // === MIDDLE CLICK ===
+                        if ({(clickType == ClickType.MiddleClick).ToString().ToLower()}) {{
+                            this.dispatchEvent(new MouseEvent('mousedown', {{...opts, button: 1, buttons: 4}}));
+                            this.dispatchEvent(new MouseEvent('mouseup',   {{...opts, button: 1, buttons: 0}}));
+                            this.dispatchEvent(new MouseEvent('click',     {{...opts, button: 1}}));
+                            return true;
+                        }}
+
+                        // === RIGHT CLICK (context menu) ===
+                        if ({(clickType == ClickType.RightClick).ToString().ToLower()}) {{
+                            this.dispatchEvent(new MouseEvent('mousedown', {{...opts, button: 2, buttons: 2}}));
+                            this.dispatchEvent(new MouseEvent('mouseup',   {{...opts, button: 2, buttons: 0}}));
+                            this.dispatchEvent(new MouseEvent('contextmenu', {{...opts, button: 2}}));
+                            return true;
+                        }}
+
+                        return false;
+                    }} catch(e) {{
+                        return false;
+                    }}
+                }}";
+
+            dynamic answer = await SendCommand<dynamic>(DevToolsMethods.RuntimeCallFunctionOn, new
+            {
+                objectId = element.ElementHandle,
+                functionDeclaration = clickFunction,
+                returnByValue = true
+            }, sessionId).ConfigureAwait(false);
+
+            responses?.Add(answer);
+
+            // value is a Newtonsoft JValue, never a bool, so it is read as text
+            bool clicked = true == "true".Equals(answer?.result?.value?.ToString(), StringComparison.OrdinalIgnoreCase);
+
+            return clicked;
         }
         /// <summary>
         /// Drags <paramref name="element"/> by (<paramref name="deltaX"/>, <paramref name="deltaY"/>) pixels from the

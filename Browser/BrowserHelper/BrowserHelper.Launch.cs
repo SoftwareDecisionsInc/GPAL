@@ -40,28 +40,6 @@ namespace GenerallyPositive.Browser
     public partial class BrowserHelper
     {
         /// <summary>
-        /// Brings the browser's driver up to date when GPAL.WithAutoUpdateWebDriver is on, once until the drivers are
-        /// next killed. Every engine's launch calls it, Puppeteer and OttoMagic included, which never start the driver
-        /// themselves, so it is current for whichever engine runs next. With no driver location set, the driver is
-        /// the one beside the program.
-        /// </summary>
-        /// <param name="browserSettings">The browser being launched, whose type picks the driver</param>
-        internal static void UpdateDriverIfAsked(BrowserSettings browserSettings)
-        {
-            if (null == browserSettings.DriverLocation)
-#if NET
-                browserSettings.DriverLocation = System.IO.Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
-#else
-                browserSettings.DriverLocation = System.IO.Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().GetName().CodeBase).Substring(6);    // skip file:\\
-#endif
-
-            if (true == GPAL.GPALSettings.AutoUpdateWebDriver && false == alreadyUpdating)
-            {
-                alreadyUpdating = true;
-                DriverHelper.UpdateDriver(browserSettings);
-            }
-        }
-        /// <summary>
         /// Create (or return the existing) Selenium WebDriver for the given BrowserSettings.<br/>
         /// Configures Chrome, Edge or Firefox options (profile, headless, download, stealth, debugging),
         /// starts the driver, navigates to the configured URL and waits for document ready.
@@ -84,7 +62,7 @@ namespace GenerallyPositive.Browser
 
             GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Running workflow for Automation Engine [{browserSettings.AutomationEngine}]", null, GPALObjectType.None);
 
-            UpdateDriverIfAsked(browserSettings);
+            DriverHelper.ReadyDriver(browserSettings);
 
             try
             {
@@ -287,14 +265,6 @@ namespace GenerallyPositive.Browser
                             edgeOpts.AddAdditionalEdgeOption("useAutomationExtension", false);
                     }
 
-                    if (browserSettings.StealthType.HasFlag(StealthType.PatchDriver))
-                    {
-                        if (BrowserType.Edge == browserSettings.BrowserType)
-                            EdgePatcher.PatchEdgeDriver(browserSettings.Browser);
-                        else
-                            ChromePatcher.PatchChromeDriver(browserSettings.Browser);
-                    }
-
                     // no start url on the command line: Selenium puts -- in front of it, and some enterprise browsers force
                     // their own first page
 
@@ -435,7 +405,13 @@ namespace GenerallyPositive.Browser
                         if (false == string.IsNullOrEmpty(browserSettings.ProfileUserName) || false == string.IsNullOrEmpty(browserSettings.ProfileName))
                             ffOptions.AddArguments("-profile", (browserSettings.ProfileName ?? browserSettings.ProfileUserName).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
                         else if (false == string.IsNullOrEmpty(browserSettings.ProfileDataDirectory))
+                        {
+                            // geckodriver writes user.js into the profile folder and fails the session with "Failed to
+                            // set preferences" when the folder is not there. Create it, as Chrome and Edge create theirs.
+                            Directory.CreateDirectory(browserSettings.ProfileDataDirectory);
+
                             ffOptions.AddArguments("-profile", browserSettings.ProfileDataDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                        }
 
                         // geckodriver writes its preferences and ours into a supplied profile's user.js, and Firefox
                         // saves them into prefs.js. Snapshot the profile for Browser.Close to restore.
@@ -950,7 +926,7 @@ namespace GenerallyPositive.Browser
                 }
             } catch (Exception ex)
             {
-                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Please manually update the driver @ [{DriverHelper.ManualDownloadPage(browserSettings.BrowserType)}]..", browserSettings.Browser, GPALObjectType.Browser, ex);
+                GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"The [{browserSettings.BrowserType}] driver [{DriverHelper.DriverFile(browserSettings)}] did not start a browser session. Update it by hand from [{DriverHelper.ManualDownloadPage(browserSettings.BrowserType)}]", browserSettings.Browser, GPALObjectType.Browser, ex);
             }
             return tmpDriver;
         }

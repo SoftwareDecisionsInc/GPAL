@@ -84,6 +84,10 @@ namespace GenerallyPositive
         private static readonly string restClientName = "RESTClient";
 
         private static bool inPublishEvent = false;
+
+        // true on a thread while one of its event handlers is running
+        [ThreadStatic] private static bool inEventHandler;
+
         // Loggers currently writing on this thread. A logger does not receive events it raises while writing.
         [ThreadStatic] private static HashSet<IGPALLogger> loggersWriting;
         static bool inStaticInit = false;

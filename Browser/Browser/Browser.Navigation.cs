@@ -121,7 +121,7 @@ namespace GenerallyPositive.Browser
         /// Navigate to the URL specified in headless mode.<br/>
         /// If no headless browser is open, one will be launched.<br/>
         /// If using an already open browser, navigate in the current tab.<br/>
-        /// Use .WithNewTab before .Get to navigate on a new tab.
+        /// Use .NewTab before .Get to navigate on a new tab.
         /// </summary>
         /// <param name="URL">The page to open</param>
         /// <returns>Fluent interface to write your workflow</returns>
@@ -153,7 +153,7 @@ namespace GenerallyPositive.Browser
         /// Navigate to the URL specified.<br/>
         /// If no browser is open, one will be launched.<br/>
         /// If using an already open browser, navigate in the current tab.<br/>
-        /// Use .WithNewTab before .GoTo to navigate on a new tab.
+        /// Use .NewTab to navigate on a new tab.
         /// </summary>
         /// <param name="URL"></param>
         /// <returns></returns>
@@ -182,6 +182,10 @@ namespace GenerallyPositive.Browser
                 URL.ForUrl("https://google.com");
             }
 
+            // a browser that is gone goes nowhere, so there is no visit to wait for
+            if (null != BrowserSettings.CrawlDelay && null == GoneAt)
+                UrlHelper.WaitForCrawlDelay(URL?.Url, this);
+
             // Save the url, GPALUrl and tab so BackOutOfSelfClosedTab can restore them if the navigation is a
             // download.
             string priorUrl = BrowserSettings.CurrentURL;
@@ -209,8 +213,11 @@ namespace GenerallyPositive.Browser
                     SetReferrer();
                     SetUserAgent();
 
-                    // Present the credential once, before the first navigation; it holds for the session.
-                    if (null != BrowserSettings.Credentials && null == BrowserSettings.CredentialsPresented)
+                    // Present the credential once, before the first navigation to a web address. about:blank and the
+                    // browser's own pages take no credentials.
+                    if (null != BrowserSettings.Credentials && null == BrowserSettings.CredentialsPresented
+                        && true == Uri.TryCreate(URL.Url, UriKind.Absolute, out Uri target)
+                        && (Uri.UriSchemeHttp == target.Scheme || Uri.UriSchemeHttps == target.Scheme))
                         BrowserHelper.PresentCredentials(this, URL);
 
                     BrowserHelper.CheckDocumentReady(this);
@@ -381,7 +388,7 @@ namespace GenerallyPositive.Browser
                 //if (false == URL.Contains(GetSetCurrentUrl()) && 0 < retries--)
                 //    Thread.Sleep(500);
 
-                BrowserSettings.OpenInTab = false;  // .WithNewTab applies only once, so it must appear before each .GoTo
+                BrowserSettings.OpenInTab = false;  // a new tab is opened for one GoTo only
             }
             // the browser was found gone: that has been reported once, and the navigation is skipped
             else if (null != GoneAt)

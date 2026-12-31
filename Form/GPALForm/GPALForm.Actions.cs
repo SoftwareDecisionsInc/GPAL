@@ -219,6 +219,10 @@ namespace GenerallyPositive.GPALForm
 
                     // hidden either way, which ends the loop below, since a closing form that is not modal is not hidden on .NET 10
                     form.Hide();
+
+                    // a form that is hidden rather than closed gets no FormClosed from Windows Forms, so its handlers run here
+                    if (true == e.Cancel)
+                        RaiseFormClosed(form, new System.Windows.Forms.FormClosedEventArgs(e.CloseReason));
                 }
             };
 
@@ -300,6 +304,41 @@ namespace GenerallyPositive.GPALForm
         public IAllowFormActions Hide()
         {
             FormSettings.myForm.Hide();
+            return this;
+        }
+        /// <summary>
+        /// Brings a minimized form back up and puts it in front. A form sent to the tray with WithMinimizeToTray comes
+        /// out of it, with its taskbar button, as a double-click on the tray icon brings it. A form that is up already
+        /// is put in front. It can be called from any thread.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// static GPALBarItem openItem = (GPALBarItem)GPAL.BarItem
+        ///     .WithText("Open")
+        ///     .WithCallback&lt;EventHandler&gt;((s, e) =&gt; form.Restore())
+        ///     .ToGPALObject();
+        /// </code>
+        /// </example>
+        /// <returns>Fluent interface which allows you to control your form.</returns>
+        public IAllowFormActions Restore()
+        {
+            GPALFormForm form = FormSettings.myForm;
+
+            Action restore = () =>
+            {
+                if (System.Windows.Forms.FormWindowState.Minimized == form.WindowState)
+                    form.WindowState = System.Windows.Forms.FormWindowState.Normal;
+
+                form.Activate();
+            };
+
+            if (true == form.InvokeRequired)
+                form.BeginInvoke(restore);
+            else
+                restore();
+
+            GPAL.PublishSimpleEvent(GPALEventType.INFO, $"The form [{FormSettings.myForm.Text}] was brought back up", this, GPALObjectType.GPALForm);
+
             return this;
         }
     }

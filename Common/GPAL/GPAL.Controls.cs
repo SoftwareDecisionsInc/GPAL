@@ -187,7 +187,7 @@ namespace GenerallyPositive
         /// 
         /// private static void CheckboxHandler(object sender, EventArgs e)
         /// {
-        ///     if (((CheckBox) sender).Checked)
+        ///     if (true == gPALCheckbox1.Checked)
         ///     {
         ///          gPALCheckbox2.Checked = false; // uncheck the other, to act like a radio button
         ///     }
@@ -285,7 +285,7 @@ namespace GenerallyPositive
         ///     .WithValue(DateTime.Now)
         ///     .WithFormat(DateTimePickerFormat.Custom)
         ///     .WithCustomFormat("yyyy-MM-dd HH:mm")
-        ///     .WithCallback&lt;EventHandler&gt;((s, e) => Debug.WriteLine($"Date changed to {((DateTimePicker)s).Value}"))
+        ///     .WithCallback&lt;EventHandler&gt;((s, e) => Debug.WriteLine($"Date changed to {startTime.Value}"))
         ///     .WithToolTip("Select start date and time")
         ///     .ToGPALObject();
         /// </code>
@@ -314,7 +314,7 @@ namespace GenerallyPositive
         ///     .WithName("WebDriverPath")
         ///     .WithTitle("Select WebDriver Folder")
         ///     .WithInitialDirectory(@"C:\")
-        ///     .WithSelectFolder(true)  // true = folder browser, false = file dialog
+        ///     .WithFileSelectorType(FileSelectorType.Folder)
         ///     .WithFilter("Executables (*.exe)|*.exe|All files (*.*)|*.*")
         ///     .WithMultiSelect(false)
         ///     .WithCallback&lt;EventHandler&gt;((s, args) =>
@@ -496,7 +496,7 @@ namespace GenerallyPositive
         ///     .WithValue(30)
         ///     .WithIncrement(5)
         ///     .WithDecimalPlaces(0)
-        ///     .WithCallback&lt;EventHandler&gt;((s, e) => Debug.WriteLine($"Timeout changed to {((NumericUpDown)s).Value}"))
+        ///     .WithCallback&lt;EventHandler&gt;((s, e) => Debug.WriteLine($"Timeout changed to {timeoutSelector.Value}"))
         ///     .WithToolTip("Maximum wait time in seconds")
         ///     .ToGPALObject();
         /// </code>
@@ -632,7 +632,7 @@ namespace GenerallyPositive
         /// 
         /// private static void RadioButtonHandler(object sender, EventArgs e)
         /// {
-        ///     if (((CheckBox) sender).Checked)
+        ///     if (true == gPalRadioButton1.Checked)
         ///     {
         ///         // YOUR CODE HERE - you don't have to thave two handlers, you could have one
         ///     }
@@ -936,8 +936,7 @@ namespace GenerallyPositive
         ///     .WithName("WorkflowSteps")
         ///     .WithCallback&lt;TreeViewEventHandler&gt;((s, e) => 
         ///     {
-        ///         var tv = (TreeView)s;
-        ///         Debug.WriteLine($"Selected node: {tv.SelectedNode?.Text}");
+        ///         Debug.WriteLine($"Selected node: {workflowTree.SelectedNode?.Text}");
         ///     })
         ///     .WithToolTip("Workflow structure or directory tree")
         ///     .ToGPALObject();

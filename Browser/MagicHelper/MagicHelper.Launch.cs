@@ -437,7 +437,13 @@ namespace GenerallyPositive.Browser
                 // Write the preferences to every profile. Snapshot a supplied profile first, for Browser.Close to
                 // restore; a temp profile is deleted.
                 if (false == browserSettings.TempProfileCreated)
+                {
+                    // The snapshot and user.js are written into the profile folder. Create it when it is not there,
+                    // as Chrome and Edge create theirs.
+                    Directory.CreateDirectory(browserSettings.ProfileDataDirectory);
+
                     browserSettings.PreviousFirefoxPreferences = FirefoxProfileManager.TakeSnapshot(browserSettings.ProfileDataDirectory);
+                }
 
                 FirefoxProfileManager.CreateUserJs(browserSettings.ProfileDataDirectory, browserSettings);
                 FirefoxProfileManager.NoteWrittenPreferences(browserSettings.PreviousFirefoxPreferences);
@@ -462,8 +468,9 @@ namespace GenerallyPositive.Browser
 
                 GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Running workflow for Automation Engine [{browserSettings.AutomationEngine}]", null, GPALObjectType.None);
 
-                // updates the web driver when asked; this engine does not use it, a Selenium run later does
-                BrowserHelper.UpdateDriverIfAsked(browserSettings);
+                // updates the web driver and patches it, each when asked; this engine does not use it, a Selenium
+                // run later does
+                DriverHelper.ReadyDriver(browserSettings);
 
                 if (true == browserSettings.UseOttoMagic)
                 {
@@ -665,6 +672,9 @@ namespace GenerallyPositive.Browser
                     Native.CloseHandle(hiddenProcess.hThread);
 
                     browserSettings.Process = Process.GetProcessById((int)hiddenProcess.dwProcessId);
+
+                    // holding the handle keeps the process's times and exit code readable after it exits
+                    _ = browserSettings.Process.SafeHandle;
 
                     // Capture the launcher PID immediately before it exits (Firefox only).
                     if (BrowserType.FireFox == browserSettings.BrowserType)

@@ -495,7 +495,95 @@ namespace GenerallyPositive.Browser
         private static readonly ConcurrentDictionary<string, bool> UrlDecisionCache =
             new ConcurrentDictionary<string, bool>();
 
-        static bool inRobotsCheck = false;
+        // True while this thread is inside CheckRobotsTxt, whose own tab for robots.txt comes back through GoTo
+        [ThreadStatic]
+        static bool inRobotsCheck;
+
+        // When each site was last gone to, or is next to be gone to, with WithRespectCrawlDelay on, by host and port
+        private static readonly ConcurrentDictionary<string, DateTime> LastVisits =
+            new ConcurrentDictionary<string, DateTime>();
+
+        /// <summary>
+        /// The delay a site's robots.txt asks for between visits: its Crawl-delay line under User-agent: *.
+        /// robots.txt is read when it has not been read for the site yet.
+        /// </summary>
+        /// <param name="url">An http or https address on the site</param>
+        /// <param name="browser">The browser, which reads robots.txt in a tab when the site refuses a plain request</param>
+        /// <returns>The delay, or null when robots.txt states none</returns>
+        internal static TimeSpan? CrawlDelayOf(string url, IBrowser browser)
+        {
+            TimeSpan? retVal = null;
+
+            if (true == Uri.TryCreate(url, UriKind.Absolute, out Uri uri) && (Uri.UriSchemeHttp == uri.Scheme || Uri.UriSchemeHttps == uri.Scheme))
+            {
+                if (false == RobotsCache.ContainsKey(uri.Authority))
+                    CheckRobotsTxt(url, browser, new List<string>(), false);
+
+                if (true == RobotsCache.TryGetValue(uri.Authority, out string[] lines) && null != lines)
+                {
+                    bool userAgentAll = false;
+
+                    foreach (string line in lines)
+                    {
+                        // a line may end in a comment
+                        string rule = line.Split('#')[0].Trim();
+
+                        if (rule.StartsWith("User-agent:", StringComparison.OrdinalIgnoreCase))
+                            userAgentAll = "*" == rule.Substring(11).Trim();
+                        // Thread.Sleep takes no more milliseconds than an int holds
+                        else if (true == userAgentAll && null == retVal && rule.StartsWith("Crawl-delay:", StringComparison.OrdinalIgnoreCase)
+                            && true == double.TryParse(rule.Substring(12).Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double seconds)
+                            && 0 < seconds && int.MaxValue / 1000 >= seconds)
+                            retVal = TimeSpan.FromSeconds(seconds);
+                    }
+                }
+            }
+
+            return retVal;
+        }
+
+        /// <summary>
+        /// Waits until the Crawl-delay a site's robots.txt asks for has passed since GPAL last went to that site,
+        /// and notes this visit. A file the browser opens or downloads is not waited for.
+        /// </summary>
+        /// <param name="url">The address about to be gone to</param>
+        /// <param name="browser">The browser going there</param>
+        internal static void WaitForCrawlDelay(string url, IBrowser browser)
+        {
+            // an address with no scheme is https, as GetFullUrl makes it
+            string address = true == Uri.TryCreate(url, UriKind.Absolute, out _) ? url : "https://" + url;
+
+            if (false == IsNonHtmlResource(address) && true == Uri.TryCreate(address, UriKind.Absolute, out Uri uri))
+            {
+                TimeSpan? delay = CrawlDelayOf(address, browser);
+                CrawlDelay asked = ((Browser)browser).BrowserSettings.CrawlDelay;
+
+                if (null != asked)
+                {
+                    asked.Site = uri.Authority;
+                    asked.Seconds = delay?.TotalSeconds ?? 0;
+                }
+
+                if (null != delay)
+                {
+                    DateTime now = DateTime.UtcNow;
+                    DateTime due;
+
+                    // each visit takes the next time the site allows, so browsers on other threads are spaced as well
+                    lock (LastVisits)
+                    {
+                        due = true == LastVisits.TryGetValue(uri.Authority, out DateTime last) && now < last + delay.Value ? last + delay.Value : now;
+                        LastVisits[uri.Authority] = due;
+                    }
+
+                    if (now < due)
+                    {
+                        GPAL.PublishSimpleEvent(GPALEventType.INFO, $"Waiting [{(due - now).TotalSeconds:0.#}] seconds before going to [{uri.Authority}], whose robots.txt asks for [{delay.Value.TotalSeconds:0.#}] seconds between visits", browser, GPALObjectType.Browser);
+                        System.Threading.Thread.Sleep(due - now);
+                    }
+                }
+            }
+        }
 
         // File extensions that a browser can open (or download) but which are not HTML documents.
         // A robots meta tag can only live in the head of an HTML document, so looking for one on any
@@ -576,8 +664,16 @@ namespace GenerallyPositive.Browser
         /// <returns>true = allowed, false = disallowed</returns>
         public static bool CheckRobotsTxt(string url, IBrowser browser, List<string> robotsTxt)
         {
+            return CheckRobotsTxt(url, browser, robotsTxt, true);
+        }
+
+        // Reads a site's robots.txt and keeps its lines for the site. With decide it also says whether the lines allow
+        // the url, publishes a refusal and keeps that answer for the url
+        private static bool CheckRobotsTxt(string url, IBrowser browser, List<string> robotsTxt, bool decide)
+        {
             var uri = new Uri(url);
-            string host = uri.Host;
+            // the site is its host and port, so a site on a port of its own is asked for its own robots.txt
+            string host = uri.Authority;
             bool isAllowed = true;
             string[] lines;
             bool cachedResult = true;
@@ -655,9 +751,15 @@ namespace GenerallyPositive.Browser
                         {
                             // open robots.txt in a new tab, get page source and parse
                             string currentUrl = browser.CurrentUrl;
+                            bool openInTab = ((Browser)browser).BrowserSettings.OpenInTab;
                             browser.NewTab($"{uri.Scheme}://{h}/robots.txt")/*.WaitFor(500)*/.GetPageSource(out string pageSource);
+                            // The tab opened here is closed and a NewTab that asked for this check goes on to open its own.
+                            // When this tab launched the browser it stays, and the page asked for loads in it
                             if (1 < ((Browser)browser).tabsWeOpened)
+                            {
                                 browser.CloseTab($"{uri.Scheme}://{h}/robots.txt");
+                                ((Browser)browser).BrowserSettings.OpenInTab = openInTab;
+                            }
 
                             ((Browser)browser).CurrentUrl = currentUrl;
 
@@ -721,7 +823,7 @@ namespace GenerallyPositive.Browser
 
                     string relativePath = uri.PathAndQuery;
 
-                    foreach (var rule in disallowedPaths)
+                    foreach (var rule in true == decide ? disallowedPaths : new System.Collections.Generic.List<string>())
                     {
                         if (relativePath.StartsWith(rule, StringComparison.OrdinalIgnoreCase))
                         {
@@ -750,7 +852,8 @@ namespace GenerallyPositive.Browser
             }
 
             // Store final decision
-            UrlDecisionCache[url] = isAllowed;
+            if (true == decide)
+                UrlDecisionCache[url] = isAllowed;
 
             return isAllowed;
         }

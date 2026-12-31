@@ -55,6 +55,108 @@ namespace GenerallyPositive.Browser
             return retVal;
         }
 
+        // the driver files checked for an update, and those patched, each kept until its driver is next ended
+        private static readonly HashSet<string> updatedDrivers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> patchedDrivers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The browser's driver file: its driver folder and the driver name of its browser type.
+        /// </summary>
+        /// <param name="browserSettings">Settings holding the browser type and the driver location</param>
+        /// <returns>The full path of chromedriver.exe, msedgedriver.exe or geckodriver.exe</returns>
+        internal static string DriverFile(BrowserSettings browserSettings)
+        {
+            string name = BrowserType.Edge == browserSettings.BrowserType ? GPAL.GPALSettings.EdgeDriverFilename
+                        : BrowserType.FireFox == browserSettings.BrowserType ? GPAL.GPALSettings.FirefoxDriverFilename
+                        : GPAL.GPALSettings.ChromeDriverFilename;
+
+            return FileHelper.EnsureDirectoryEndsWithBackslash(browserSettings.DriverLocation) + name;
+        }
+
+        /// <summary>
+        /// Readies the browser's driver as a browser launches, on every automation engine. GPAL.WithAutoUpdateWebDriver
+        /// brings the driver up to date, and the PatchDriver stealth setting patches a Chrome or Edge driver. Each is
+        /// done on its own setting, once for a driver file until that driver is next ended. Puppeteer and OttoMagic
+        /// never start the driver, so this keeps it ready for a Selenium run from the same folder. With no driver
+        /// location set, the driver is the one beside the program. Launches wait for one another here, so a driver
+        /// is never started while it is being replaced or patched.
+        /// </summary>
+        /// <param name="browserSettings">The browser being launched</param>
+        internal static void ReadyDriver(BrowserSettings browserSettings)
+        {
+            if (null == browserSettings.DriverLocation)
+#if NET
+                browserSettings.DriverLocation = System.IO.Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
+#else
+                browserSettings.DriverLocation = System.IO.Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().GetName().CodeBase).Substring(6);    // skip file:\\
+#endif
+
+            // a program published as a single file reports no assembly folder, and its driver is beside the program
+            if (null == browserSettings.DriverLocation)
+                browserSettings.DriverLocation = AppDomain.CurrentDomain.BaseDirectory;
+
+            string driverFile = DriverFile(browserSettings);
+            bool chromium = BrowserType.Chrome == browserSettings.BrowserType || BrowserType.Edge == browserSettings.BrowserType;
+
+            // held through the update and the patch, so a second launch from the folder starts its driver only
+            // once the file is whole
+            lock (updatedDrivers)
+            {
+                if (true == GPAL.GPALSettings.AutoUpdateWebDriver && true == updatedDrivers.Add(driverFile))
+                {
+                    UpdateDriver(browserSettings);
+
+                    // the update may have put a new driver in the folder
+                    patchedDrivers.Remove(driverFile);
+                }
+
+                // a driver that is not in the folder is not patched, and one whose patching threw is tried again at
+                // the next launch
+                if (true == chromium && true == browserSettings.StealthType.HasFlag(StealthType.PatchDriver) && false == patchedDrivers.Contains(driverFile) && true == File.Exists(driverFile))
+                    try
+                    {
+                        if (BrowserType.Edge == browserSettings.BrowserType)
+                            EdgePatcher.PatchEdgeDriver(browserSettings.Browser);
+                        else
+                            ChromePatcher.PatchChromeDriver(browserSettings.Browser);
+
+                        patchedDrivers.Add(driverFile);
+                    }
+                    catch (Exception ex)
+                    {
+                        GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"Unable to patch the [{browserSettings.BrowserType}] driver [{driverFile}]", browserSettings.Browser, GPALObjectType.Browser, ex);
+                    }
+            }
+        }
+
+        /// <summary>
+        /// Forgets that the browser's driver was readied, so the next launch from its folder readies it again. Called
+        /// when a Selenium browser closes and its driver is ended.
+        /// </summary>
+        /// <param name="browserSettings">The browser that closed</param>
+        internal static void ForgetDriver(BrowserSettings browserSettings)
+        {
+            // a browser that never launched has no driver folder
+            if (null != browserSettings.DriverLocation)
+                lock (updatedDrivers)
+                {
+                    updatedDrivers.Remove(DriverFile(browserSettings));
+                    patchedDrivers.Remove(DriverFile(browserSettings));
+                }
+        }
+
+        /// <summary>
+        /// Forgets every driver that was readied. Called when all web drivers are ended.
+        /// </summary>
+        internal static void ForgetDrivers()
+        {
+            lock (updatedDrivers)
+            {
+                updatedDrivers.Clear();
+                patchedDrivers.Clear();
+            }
+        }
+
         /// <summary>
         /// Updates the browser's driver from the published release data. Chrome and Edge drivers are looked up by the
         /// browser's major version, so a browser held behind stable still gets a match. Geckodriver is not tied to

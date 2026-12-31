@@ -18,6 +18,8 @@ Summary
 | HtmlAgilityPack                                      | 1.13.1            | MIT          | ZZZ Projects Inc.                                       |
 | MailKit                                              | 4.18.1            | MIT          | .NET Foundation and Contributors (Jeffrey Stedfast)     |
 | Microsoft.Bcl.Cryptography                           | 9.0.18, 10.0.16   | MIT          | Microsoft Corporation                                   |
+| Microsoft.CodeAnalysis.CSharp.Scripting (GPAL.Runner) | 4.14.0            | MIT          | Microsoft Corporation                                   |
+| Microsoft.Data.SqlClient                             | 7.1.1             | MIT          | Microsoft Corporation                                   |
 | Microsoft.Extensions.Logging.Abstractions            | 10.0.3            | MIT          | Microsoft Corporation                                   |
 | Microsoft.NETCore.Portable.Compatibility             | 1.0.1             | MIT          | Microsoft Corporation                                   |
 | Microsoft.OpenApi.Readers                            | 1.6.31            | MIT          | Microsoft Corporation                                   |
@@ -25,17 +27,21 @@ Summary
 | Nager.PublicSuffix                                   | 3.8.0             | MIT          | Tino Hager                                              |
 | Newtonsoft.Json                                      | 13.0.4            | MIT          | James Newton-King 2008                                  |
 | ReverseMarkdown                                      | 6.4.1             | MIT          | Babu Annamalai                                          |
+| SharpCompress                                        | 0.50.5            | MIT          | Adam Hathcock 2025                                      |
 | SSH.NET                                              | 2026.0.1          | MIT          | Renci, Oleg Kapeljushnik, Gert Driesen and contributors |
 | System.Collections.NonGeneric                        | 4.3.0             | MIT          | Microsoft Corporation                                   |
 | System.Drawing.Primitives                            | 4.3.0             | MIT          | Microsoft Corporation                                   |
 | System.IO                                            | 4.3.0             | MIT          | Microsoft Corporation                                   |
 | System.IO.Compression.ZipFile                        | 4.3.0             | MIT          | Microsoft Corporation                                   |
+| System.Management                                    | 10.0.16           | MIT          | Microsoft Corporation                                   |
 | System.Net.Http                                      | 4.3.4             | MIT          | Microsoft Corporation                                   |
 | System.Runtime                                       | 4.3.1             | MIT          | Microsoft Corporation                                   |
 | System.Runtime.InteropServices.RuntimeInformation    | 4.3.0             | MIT          | Microsoft Corporation                                   |
+| System.Security.Cryptography.Pkcs                    | 10.0.16           | MIT          | Microsoft Corporation                                   |
 | System.Text.Json                                     | 10.0.16           | MIT          | Microsoft Corporation                                   |
 | System.ValueTuple                                    | 4.6.2             | MIT          | Microsoft Corporation                                   |
-| YamlDotNet                                           | 18.1.1            | MIT          | Antoine Aubry and contributors                          |
+| WinForms.DataVisualization                           | 1.10.2            | MIT          | Microsoft, Kirsan and contributors                      |
+| YamlDotNet                                           | 18.1.2            | MIT          | Antoine Aubry and contributors                          |
 | OpenCvSharp4                                         | 4.14.0.20261127   | Apache-2.0   | shimat, 2008-2026                                       |
 | OpenCvSharp4.Extensions                              | 4.14.0.20261127   | Apache-2.0   | shimat, 2008-2026                                       |
 | OpenCvSharp4.runtime.win                             | 4.14.0.20261127   | Apache-2.0   | shimat, 2008-2026                                       |
@@ -59,12 +65,13 @@ The MIT License
 
 The following packages are licensed under the MIT License: BouncyCastle.Cryptography,
 ClosedXML, Docnet.Core, FluentFTP, HtmlAgilityPack, MailKit, Microsoft.Bcl.Cryptography,
-Microsoft.Data.Sqlite, Microsoft.Extensions.Logging.Abstractions, Microsoft.NETCore.Portable.Compatibility,
+Microsoft.CodeAnalysis.CSharp.Scripting, Microsoft.Data.SqlClient, Microsoft.Data.Sqlite,
+Microsoft.Extensions.Logging.Abstractions, Microsoft.NETCore.Portable.Compatibility,
 Microsoft.OpenApi.Readers, MimeKit, MySqlConnector, Nager.PublicSuffix, Newtonsoft.Json,
-ReverseMarkdown, SSH.NET, System.Collections.NonGeneric, System.Drawing.Primitives,
-System.IO, System.IO.Compression.ZipFile, System.Net.Http, System.Runtime,
-System.Runtime.InteropServices.RuntimeInformation, System.Text.Json,
-System.ValueTuple, and YamlDotNet.
+ReverseMarkdown, SharpCompress, SSH.NET, System.Collections.NonGeneric, System.Drawing.Primitives,
+System.IO, System.IO.Compression.ZipFile, System.Management, System.Net.Http, System.Runtime,
+System.Runtime.InteropServices.RuntimeInformation, System.Security.Cryptography.Pkcs, System.Text.Json,
+System.ValueTuple, WinForms.DataVisualization, and YamlDotNet.
 
     The MIT License (MIT)
 

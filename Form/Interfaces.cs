@@ -111,9 +111,12 @@ namespace GenerallyPositive.GPALForm
         IAllowFileSelectorControlSettings WithTitle(string title);
         [Settings(Description = "Sets the directory the selection dialog initially opens to")]
         IAllowFileSelectorControlSettings WithInitialDirectory([Directory] string path);
-        [Settings(Description = "Sets the file type filter used by the OpenFileDialog when WithSelectFolder is false")]
+        [Settings(Description = "Sets the file type filter used by the OpenFileDialog or SaveFileDialog")]
         IAllowFileSelectorControlSettings WithFilter(string filter);
-        [Settings(Description = "Sets whether the control opens a FolderBrowserDialog (folder selection) or an OpenFileDialog (file selection)")]
+        [Settings(Description = "Sets what the browse button opens: an OpenFileDialog (default), a SaveFileDialog to name a file to write, or the Windows folder dialog")]
+        IAllowFileSelectorControlSettings WithFileSelectorType(FileSelectorType fileSelectorType);
+        [Settings(Description = "Obsolete, use WithFileSelectorType. True opens the Windows folder dialog, false an OpenFileDialog")]
+        [Obsolete("Use WithFileSelectorType. WithSelectFolder is removed in 2.0.")]
         IAllowFileSelectorControlSettings WithSelectFolder(bool folderMode);
         [Settings(Description = "Sets whether the file dialog allows selecting multiple files")]
         IAllowFileSelectorControlSettings WithMultiSelect(bool allowMulti);
@@ -158,6 +161,8 @@ namespace GenerallyPositive.GPALForm
         IAllowTreeViewControlSettings WithShowLines(bool show);
         [Settings(Description = "Sets whether plus/minus expand buttons are displayed next to nodes that have children")]
         IAllowTreeViewControlSettings WithShowPlusMinus(bool show);
+        [Settings(Description = "Sets whether the selected node stays highlighted while another control has the focus")]
+        IAllowTreeViewControlSettings WithSelectionAlwaysShown(bool enable = true);
     }
     public interface IAllowDateTimePickerControlSettings : IAllowControlSettings
     {
@@ -193,6 +198,8 @@ namespace GenerallyPositive.GPALForm
         IAllowListViewControlSettings WithFullRowSelect(bool enable);
         [Settings(Description = "Sets whether multiple items can be selected at once")]
         IAllowListViewControlSettings WithMultiSelect(bool enable);
+        [Settings(Description = "Sets whether the selected row stays highlighted while another control has the focus")]
+        IAllowListViewControlSettings WithSelectionAlwaysShown(bool enable = true);
         [Settings(Description = "How wide each column is, in column order and in pixels. -1 fits the widest item and -2 the wider of that and the header, both re-fit as rows are added or cleared. The last column takes any width the others leave, never narrower than what it was asked for")]
         IAllowListViewControlSettings WithColumnWidth(params int[] widths);
         [Settings(Description = "What share of the width each column takes, in column order. Shares reflow as the form is resized")]
@@ -346,6 +353,8 @@ namespace GenerallyPositive.GPALForm
         IAllowFormActions ShowDialog();
         [Action(Description = "Hide the form. If ShowDialog is the last call in Main, hiding it from a button ends the program")]
         IAllowFormActions Hide();
+        [Action(Description = "Brings a minimized form back up, out of the tray when it went there, and puts it in front")]
+        IAllowFormActions Restore();
         dynamic ToGPALObject();
     }
     public interface IAllowToolTipDelay : IAllowControlSettings
@@ -358,8 +367,16 @@ namespace GenerallyPositive.GPALForm
         , IAllowFormActions
     { }
 
+    public interface IAllowForEventFormSettings : IAllowFormSettingsAndActions
+    {
+        [Callback(Description = "Names the form event the most recently added WithCallback handler is for: FormClosing or FormClosed")]
+        IAllowFormSettingsAndActions ForEvent(ControlEventType eventType);
+    }
     public interface IAllowFormSettings
     {
+        [Callback(Description = "Sets a handler for the form closing. A FormClosingEventHandler runs before the form closes and keeps it open when it sets Cancel; a FormClosedEventHandler runs once it has closed")]
+        IAllowForEventFormSettings WithCallback<TDelegate>(TDelegate handler)
+            where TDelegate : Delegate;
         [Settings(Description = "Add a control to the form. Containers are built whole first, so a splitter or a group box is added the same way as anything else")]
         IAllowFormSettingsAndActions WithFormControl(GPALControl gPALFormControl);
         [Settings(Description = "Define the initial width of your GPAL form")]
@@ -378,6 +395,8 @@ namespace GenerallyPositive.GPALForm
         IAllowFormSettingsAndActions WithIcon(GPALFile iconFile);
         [Settings(Description = "Minimizing the form puts it in the tray: its taskbar button goes, the tray icon shows, and a double-click on the icon brings the form back")]
         IAllowFormSettingsAndActions WithMinimizeToTray(IGPALTray tray);
+        [Settings(Description = "Opens the form in the tray, not on screen, for a form that has WithMinimizeToTray; a double-click on the icon brings it up")]
+        IAllowFormSettingsAndActions WithStartInTray(bool enable = true);
         [Settings(Description = "Has Windows start the program by itself: RunAt.Logon opens it in the tray when you log on, RunAt.WindowsStart runs it unseen when the computer starts, and RunAt.Never removes that")]
         IAllowFormSettingsAndActions WithRunAt(RunAt runAt);
         [Settings(Description = "Has Windows start the program once, at the date and time given, while you are logged on; a start missed while the computer was off runs as soon as it can after. Setting it again moves it, and RunAt.Never removes it")]

@@ -30,11 +30,11 @@ namespace GenerallyPositive.GPALForm
         /// </summary>
         public bool Cancelled { get; }
         /// <summary>
-        /// The first selected path, or an empty string if none was selected.
+        /// The first selected path, or an empty string if none is selected. A cancelled dialog keeps the earlier selection, and this is that selection.
         /// </summary>
         public string SelectedPath { get; }
         /// <summary>
-        /// All selected paths. Contains more than one entry only when the dialog allowed multi-select.
+        /// All selected paths. Contains more than one entry only when the dialog allowed multi-select. A cancelled dialog keeps the earlier selection, and these are that selection.
         /// </summary>
         public IReadOnlyList<string> SelectedPaths { get; }
 

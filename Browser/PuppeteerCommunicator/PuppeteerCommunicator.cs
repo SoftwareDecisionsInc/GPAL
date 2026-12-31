@@ -383,6 +383,9 @@ namespace GenerallyPositive.Browser
                     throw new GPALException($"{GPAL.MyMethodName()}: {msg}");
                 }
 
+                // The debug port answered. When the browser's process has exited, the process holding the port is the browser
+                BrowserHelper.FollowPortOwner(Browser);
+
                 GPAL.PublishSimpleEvent(GPALEventType.DEBUG, $"Using Puppeteer Ports Connecting to WebSocket: [{webSocketUrl}]", this, GPALObjectType.PuppeteerCommunicator);
                 try
                 {
@@ -652,10 +655,14 @@ namespace GenerallyPositive.Browser
             // The browser process has exited. It is marked gone, with one error, its leftover processes are ended, and
             // from here on every command answers nothing at once (inExit), so the rest of the workflow finishes quickly
             // rather than ending the program.
+            // a process that handed the browser to another and exited is followed to that one first
+            if (true == Browser?.Process?.HasExited)
+                BrowserHelper.FollowPortOwner(Browser);
+
             if (true == Browser?.Process?.HasExited)
             {
                 inExit = true;
-                Browser.MarkGone("The browser process has exited");
+                Browser.MarkGone($"The browser process [{Browser.Process.Id}] has exited with code [{BrowserHelper.ExitCodeOf(Browser.Process)}]");
 
                 return null;
             }
@@ -829,7 +836,9 @@ namespace GenerallyPositive.Browser
             }
             catch (Exception ex)
             {
-                GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Command [{method}][{parameters}] failed.", null, GPALObjectType.None, ex);
+                // Browser.close ends the connection, and the browser can drop it while the command is still being sent
+                if (false == (DevToolsMethods.BrowserClose == method && ex is WebSocketException))
+                    GPAL.PublishSimpleEvent(GPALEventType.WARNING, $"Command [{method}][{parameters}] failed.", null, GPALObjectType.None, ex);
             }
 
             return data;
@@ -1168,9 +1177,11 @@ namespace GenerallyPositive.Browser
                                 {
                                     // paramsData is message.@params
                                     string type = paramsData.type?.ToString();
+                                    string responseFrameId = paramsData.frameId?.ToString();
 
-                                    // We only care about "Document" (the actual HTML page)
-                                    if (type == "Document")
+                                    // We only care about "Document" (the actual HTML page). A frame's document is
+                                    // "Document" too, so it must be a tab's main frame.
+                                    if (type == "Document" && true == IsTabMainFrame(responseFrameId))
                                     {
                                         this.ServerResponseCode = (int)paramsData.response.status;
                                         string responseUrl = paramsData.response.url?.ToString();

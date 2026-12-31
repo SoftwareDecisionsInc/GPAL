@@ -192,7 +192,7 @@ namespace GenerallyPositive
         IAllowGPALSettings WithDefaultErrorPlaceholder(string message = GPALSettings.DefaultErrorPlaceholder);
         [GPALSettings(Description = "The automation engine for every browser that does not name its own [PuppeteerPort (default)]")]
         IAllowGPALSettings WithAutomationEngine(AutomationEngine automationEngine = AutomationEngine.PuppeteerPort);
-        [GPALSettings(Description = "Keep the Chrome, Edge or Firefox web driver matching the browser, downloading it when the browser has moved on. Checked when the first browser launches, whatever its automation engine")]
+        [GPALSettings(Description = "Keep the Chrome, Edge or Firefox web driver matching the browser, downloading it when the browser has moved on. Checked when a browser launches, once for each driver folder and browser type, whatever its automation engine")]
         IAllowGPALSettings WithAutoUpdateWebDriver(bool trueFalse = true);
         [GPALSettings(Description = "Do not try alternate methods to interact with an element if an error occurs.")]
         IAllowGPALSettings WithNoFallbackActions(bool trueFalse = true);
@@ -268,6 +268,28 @@ namespace GenerallyPositive
         IGPALPDF RenderTo(GPALFile file);
     }
     #endregion <PDF Interfaces>
+    #region <Runner Interfaces>
+    public interface IRunner : IAllowRunnerActions
+    { }
+    public interface IAllowRunnerActions : IAllowToGPALObject<IRunner>
+    {
+        [Workflow(Description = "Run the workflow's text in this session and wait for it. Its variables stay for the next run and are put in the workflow's Variables")]
+        IAllowRunnerActions Run(GPALRunnerWorkflow workflow);
+        [Workflow(Description = "Run the workflows in order in this session and wait for them all, each seeing the variables of the ones before it")]
+        IAllowRunnerActions Run(IEnumerable<GPALRunnerWorkflow> workflows);
+        [Action(Description = "End the session and its thread")]
+        void Close();
+    }
+    public interface IAllowRunnerWorkflowSettings : IAllowToGPALObject<GPALRunnerWorkflow>
+    {
+        [Settings(Description = "The workflow text: C# statements, as they would be written inside a method")]
+        IAllowRunnerWorkflowSettings WithText(string text);
+        [Settings(Description = "The workflow text, read from a file")]
+        IAllowRunnerWorkflowSettings WithFile(GPALFile file);
+        [Settings(Description = "The values the text can use as variables, by name. The runner writes its variables back into this dictionary after each run")]
+        IAllowRunnerWorkflowSettings WithVariables(Dictionary<string, object> variables);
+    }
+    #endregion <Runner Interfaces>
     #region <Database Interfaces>
     public interface IGPALDatabase : IAllowDatabaseSettings, IAllowParameterLength, IAllowPrecsionScaleAndSettings, IAllowOutputAndSettings, IAllowParametersAndActions
         , IAllowParametersAndUsing, IAllowParametersAndInto, IAllowDatabaseExecute, IAllowToGPALObject<IGPALDatabase>, System.IDisposable
@@ -793,6 +815,8 @@ namespace GenerallyPositive
         IAllowFileSettings WithFileName([FilePath] string filename);   // a wildcard pattern expands to the matching files; an http/https url is fetched to a local file and used from there; a zip, gz, 7z, rar or tar in the path opens like a folder (export.zip\*.csv)
         [Settings(Description = "A browser already holding the session a url needs. Set before .WithFileName. The file is fetched inside the page, or downloaded in a new tab if the page cannot return it.")]
         IAllowFileSettings WithBrowser(Browser.IBrowser browser);
+        [Settings(Description = "Where a wildcard (e.g. *.csv) looks: None is its own folder, Folders is the folders below as well, FoldersAndLinks also goes into folders that are junctions or symbolic links. Set before .WithFileName. SaveTo, CopyTo and MoveTo keep each file's path under the wildcard's folder; an upload sends each under its own name. A wildcard inside an archive is not changed.")]
+        IAllowFileSettings WithSubfolders(Enums.Subfolders subfolders);
     }
     #endregion <File Interfaces>
     #region <Notify Interfaces>
@@ -840,6 +864,50 @@ namespace GenerallyPositive
         DateTime? NextRun { get; }
     }
     #endregion <Schedule Interfaces>
+    #region <Windows Task Interfaces>
+    public interface IGPALWindowsTask : IAllowWindowsTaskActions
+    { }
+    // A task is named first, since its name is what Register, Remove and GetTasks go by
+    public interface IAllowWindowsTaskName
+    {
+        [Settings(Description = "The task's name in Task Scheduler; for GetTasks, the start of the names to look for")]
+        IAllowWindowsTaskSettings WithName(string name);
+    }
+    public interface IAllowWindowsTaskSettings : IAllowToGPALObject<IGPALWindowsTask>, IAllowWindowsTaskActions
+    {
+        [Settings(Description = "The program the task starts")]
+        IAllowWindowsTaskSettings WithProgram(GPALFile program);
+        [Settings(Description = "The command line the program is started with")]
+        IAllowWindowsTaskSettings WithArguments(string arguments);
+        [Settings(Description = "What Task Scheduler shows as the task's description")]
+        IAllowWindowsTaskSettings WithDescription(string description);
+        [Settings(Description = "Runs the task at the times a cron names, in the computer's own time zone: minute, hour, day of the month, month and day of the week, such as 0 7 * * 1-5")]
+        IAllowWindowsTaskSettings WithCron(string cronExpression);
+        [Settings(Description = "Runs the task once, at the date and time given, while the user is logged on")]
+        IAllowWindowsTaskSettings WithRunAt(DateTime at);
+        [Settings(Description = "Runs the task when the user logs on, RunAt.Logon, or when the computer starts, RunAt.WindowsStart")]
+        IAllowWindowsTaskSettings WithRunAt(RunAt runAt);
+    }
+    public interface IAllowWindowsTaskActions
+    {
+        [Action(Description = "Sets the task in Task Scheduler, replacing one already there by that name")]
+        IAllowWindowsTaskActions Register();
+        [Action(Description = "Takes the task out of Task Scheduler, by its name")]
+        IAllowWindowsTaskActions Remove();
+        [Action(Description = "Gives the tasks in Task Scheduler whose names start with this task's name")]
+        IAllowWindowsTaskActions GetTasks(out List<IGPALWindowsTask> tasks);
+        [Data(Description = "The task's name")]
+        string Name { get; }
+        [Data(Description = "The program the task starts")]
+        string Program { get; }
+        [Data(Description = "The command line the program is started with")]
+        string Arguments { get; }
+        [Data(Description = "The task's description")]
+        string Description { get; }
+        [Data(Description = "The next time Windows runs the task, in the computer's own time; null when it has none or the task was neither registered nor read")]
+        DateTime? NextRun { get; }
+    }
+    #endregion <Windows Task Interfaces>
     #region Grid
     public interface IGPALGrid<T> : IAllowGridActions<T>, IEnumerable<List<T>> // , ICloneable
     {
@@ -1993,6 +2061,11 @@ namespace GenerallyPositive
         IAllowCryptoConfig GenerateKey(out byte[] key);
     }
 
+    public interface IAllowCryptoGenerateKeyPair
+    {
+        [Action(Description = "Generate a private key and the public key that goes with it")]
+        IAllowCryptoConfig GenerateKeyPair(out GPALKeys keys);
+    }
     public interface IAllowCryptoConfig :
         IAllowCryptoInput,
         IAllowCryptoGenerateIV,
@@ -2025,6 +2098,7 @@ namespace GenerallyPositive
 
     public interface IAllowCryptoAction :
         IAllowCryptoGenerateKey,
+        IAllowCryptoGenerateKeyPair,
         IAllowCryptoGenerateIV,
         IAllowCryptoEncrypt,
         IAllowCryptoDecrypt,

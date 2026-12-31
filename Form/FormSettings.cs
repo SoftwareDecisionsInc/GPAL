@@ -24,6 +24,15 @@ namespace GenerallyPositive.GPALForm
         internal TabControl TabControl { get; set; } = null;
         internal TabPage CurrentTabPage { get; set; }
 
+        // set with WithStartInTray: the form opens in the tray
+        internal bool StartInTray { get; set; } = false;
+
+        // set once the form has been given its check, made as it loads, that a form set to open in the tray has one
+        internal bool StartInTrayChecked { get; set; } = false;
+
+        // set once WithMinimizeToTray has given the form a tray
+        internal bool HasTray { get; set; } = false;
+
         internal int width { get; set; } = 300;
         internal int height { get; set; } = 0;     // not set: the form fits its content
         internal int top { get; set; } = 300;

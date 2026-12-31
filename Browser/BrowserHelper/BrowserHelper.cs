@@ -21,8 +21,6 @@ namespace GenerallyPositive.Browser
 {
     public partial class BrowserHelper
     {
-        static bool alreadyUpdating = false;
-
         static List<string> lastErrorMessage = new List<string>();
         static string lastSessionToken;
 

@@ -106,8 +106,8 @@ namespace GenerallyPositive.Browser
         /// <b>NOTE:</b> Not a Windows virtual desktop (Win+Tab), which isolates nothing.<br/>
         /// <b>NOTE:</b> SendInput only reaches the on-screen desktop, so a hardware engine is switched to its
         /// non-hardware version, and the browser reports the engine used.<br/>
-        /// <b>NOTE:</b> A workflow started on a hidden desktop (by a scheduler, for example) runs its browsers there;
-        /// False then means that desktop, not your screen.
+        /// <b>NOTE:</b> A browser that does not call this opens on your screen. A workflow started on a hidden desktop
+        /// (by a scheduler, for example) has no screen, and its browsers open on that desktop.
         /// </summary>
         /// <example>
         /// <code>
@@ -117,8 +117,23 @@ namespace GenerallyPositive.Browser
         ///         .GoTo("https://www.ebay.com/")
         /// </code>
         /// </example>
-        /// <param name="hiddenDesktop">True [default] for a desktop of its own.<br/>False for the one the workflow is on.</param>
         /// <returns>Fluent interface to specify more Browser settings or GoTo</returns>
+        public IAllowBrowserSettingsOrGoTo WithHiddenDesktop()
+        {
+            BrowserSettings.HiddenDesktop = true;
+            BrowserSettings.HiddenDesktopOwned = true;
+
+            // No name given: a unique one, so this browser gets a desktop of its own.
+            BrowserSettings.HiddenDesktopName = Desktops.NextName();
+
+            return this;
+        }
+        /// <summary>
+        /// True is <see cref="WithHiddenDesktop()"/>. False is the same as not calling it.
+        /// </summary>
+        /// <param name="hiddenDesktop">True for a desktop of its own.<br/>False for the one the workflow is on.</param>
+        /// <returns>Fluent interface to specify more Browser settings or GoTo</returns>
+        [Obsolete("Use WithHiddenDesktop(). WithHiddenDesktop(bool) is removed in 2.0.")]
         public IAllowBrowserSettingsOrGoTo WithHiddenDesktop(bool hiddenDesktop)
         {
             BrowserSettings.HiddenDesktop = hiddenDesktop;
@@ -140,7 +155,7 @@ namespace GenerallyPositive.Browser
         /// Run the browser on the named Win32 desktop object. Browsers naming the same desktop share it, and
         /// browsers naming different ones get one each, so three browsers on one desktop and three browsers on
         /// three desktops are the same call with different names.<br/>
-        /// <b>NOTE:</b> everything <see cref="WithHiddenDesktop(bool)"/> says applies here too, hardware engines
+        /// <b>NOTE:</b> everything <see cref="WithHiddenDesktop()"/> says applies here too, hardware engines
         /// included.
         /// </summary>
         /// <example>
@@ -153,14 +168,19 @@ namespace GenerallyPositive.Browser
         /// <returns>Fluent interface to specify more Browser settings or GoTo</returns>
         public IAllowBrowserSettingsOrGoTo WithHiddenDesktop(string desktopName)
         {
-            BrowserSettings.HiddenDesktop = true;
-            BrowserSettings.HiddenDesktopOwned = string.IsNullOrWhiteSpace(desktopName);
+            // Default is the desktop on the screen, so it is not a name for a hidden one
+            bool screenName = true == string.Equals("Default", desktopName?.Trim(), StringComparison.OrdinalIgnoreCase);
+            bool named = false == string.IsNullOrWhiteSpace(desktopName) && false == screenName;
 
-            // Calling this turns on the hidden desktop. A null or blank name gets a unique desktop, as
-            // WithHiddenDesktop(true) does.
-            BrowserSettings.HiddenDesktopName = true == string.IsNullOrWhiteSpace(desktopName)
-                                              ? Desktops.NextName()
-                                              : desktopName;
+            if (true == screenName)
+                GPAL.PublishSimpleEvent(GPALEventType.ERROR, $"A hidden desktop cannot be named [{desktopName}], the desktop on the screen, so this browser gets a hidden desktop of its own", this, GPALObjectType.Browser);
+
+            BrowserSettings.HiddenDesktop = true;
+            BrowserSettings.HiddenDesktopOwned = false == named;
+
+            // A name is shared by everything that gives it. With no usable name the desktop is this browser's own, as
+            // WithHiddenDesktop() makes it.
+            BrowserSettings.HiddenDesktopName = true == named ? desktopName : Desktops.NextName();
 
             return this;
         }
@@ -1023,6 +1043,31 @@ namespace GenerallyPositive.Browser
         public IAllowBrowserSettingsOrGoTo WithRespectRobotMetaTags(bool trueFalse = false)
         {
             BrowserSettings.RespectRobotMetaTags = trueFalse;
+            return this;
+        }
+        /// <summary>
+        /// Wait the Crawl-delay a site's robots.txt asks for. GoTo, NewTab and OpenWindow wait until that many
+        /// seconds have passed since GPAL last went to the site, counted across every browser in the program. The
+        /// delay is the Crawl-delay line under User-agent: *. A site whose robots.txt states none is gone to at once,
+        /// and so is an address that is not a page, such as a .xml, .json or .pdf file.
+        /// </summary>
+        /// <example>
+        /// <code>
+        ///     IBrowser browser = GPAL.Browser
+        ///         .WithRespectCrawlDelay(out CrawlDelay delay)
+        ///         .GoTo("https://example.com/search?q=first")
+        ///         .GoTo("https://example.com/search?q=second")   // waits out the site's Crawl-delay first
+        ///         .ToGPALObject();
+        ///
+        ///     // delay.Seconds is what example.com asks for, and delay.Site is example.com
+        /// </code>
+        /// </example>
+        /// <param name="delay">Holds the Crawl-delay of the site last gone to, filled in on each visit</param>
+        /// <returns>Fluent interface to specify more Browser settings or GoTo</returns>
+        public IAllowBrowserSettingsOrGoTo WithRespectCrawlDelay(out CrawlDelay delay)
+        {
+            delay = new CrawlDelay();
+            BrowserSettings.CrawlDelay = delay;
             return this;
         }
     }

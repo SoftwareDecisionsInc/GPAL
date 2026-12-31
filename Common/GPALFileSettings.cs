@@ -41,6 +41,8 @@ namespace GenerallyPositive
         public List<bool> IgnoreFirstLineColumnNames { get; internal set; }
         public List<bool> OverwriteFile { get; internal set; }  // overwrite the file or use Next to save to a new file with a new filename
         public Enums.FileSortOrder FileSortOrder { get; internal set; } = Enums.FileSortOrder.NameAscending;  // order in which wildcard-matched files are added to Filenames
+        public Enums.Subfolders Subfolders { get; internal set; } = Enums.Subfolders.None;  // where a wildcard looks: its own folder, the folders below as well, or those and what junctions and links point to
+        internal Dictionary<int, string> FoundUnder { get; set; } = new Dictionary<int, string>();  // the place in Filenames of a file a wildcard matched with Subfolders on, and the wildcard's folder
         public Enums.NextFilePattern NextFilePattern { get; internal set; } = Enums.NextFilePattern.CounterPadded;  // how Next builds a new unique filename
         public int NextPatternCounter { get; internal set; } = 0;  // running counter for the Counter/CounterPadded patterns
         public bool UseOneHeaderForAllFiles { get; internal set; }

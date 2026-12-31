@@ -159,6 +159,9 @@ namespace GenerallyPositive.Application
         [Settings(Description = "Launch a new copy of the program rather than attaching to one already running")]
         IAllowApplicationSettingsOrOpen WithNewInstance(bool trueFalse);
         [Settings(Description = "Run the program on a Win32 desktop of its own, where it is driven by UIAutomation and takes no focus from you")]
+        IAllowApplicationSettingsOrOpen WithHiddenDesktop();
+        [Settings(Description = "Obsolete, use WithHiddenDesktop(). True runs the program on a desktop of its own, false is the same as leaving this out")]
+        [Obsolete("Use WithHiddenDesktop(). WithHiddenDesktop(bool) is removed in 2.0.")]
         IAllowApplicationSettingsOrOpen WithHiddenDesktop(bool hiddenDesktop);
         [Settings(Description = "Run the program on the named Win32 desktop. Programs naming the same one share it")]
         IAllowApplicationSettingsOrOpen WithHiddenDesktop(string desktopName);

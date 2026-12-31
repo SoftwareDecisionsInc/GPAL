@@ -51,7 +51,7 @@ namespace GenerallyPositive.Browser
         internal const int DefaultPeekMs = 5_000;
 
         // by name, in the order they were made, which is the order Peek walks them in
-        private static readonly Dictionary<string, IntPtr> desktops = new Dictionary<string, IntPtr>();
+        private static readonly Dictionary<string, IntPtr> desktops = new Dictionary<string, IntPtr>(StringComparer.OrdinalIgnoreCase);
         private static readonly object gate = new object();
 
         // how many desktops have been handed out to browsers that did not name one
@@ -495,16 +495,25 @@ namespace GenerallyPositive.Browser
         /// <returns>Null when the screen switched, otherwise why it did not.</returns>
         internal static string PeekOne(string name, int forMs)
         {
+            string retVal;
             List<KeyValuePair<string, IntPtr>> walk;
 
-            // Show the desktop now. If its browser is still starting, create the desktop here as the browser would;
-            // the browser then opens on it on screen.
-            Ensure(name);
+            // Default is the desktop on the screen, so there is no hidden desktop of that name to show
+            if (true == string.Equals("Default", name?.Trim(), StringComparison.OrdinalIgnoreCase))
+                retVal = $"[{name}] is the desktop on the screen, not a hidden one";
+            else
+            {
+                // Show the desktop now. If its browser is still starting, create the desktop here as the browser would;
+                // the browser then opens on it on screen.
+                Ensure(name);
 
-            lock (gate)
-                walk = desktops.Where(desktop => desktop.Key == name).ToList();
+                lock (gate)
+                    walk = desktops.Where(desktop => true == string.Equals(desktop.Key, name, StringComparison.OrdinalIgnoreCase)).ToList();
 
-            return Walk(walk, forMs, $"the hidden desktop [{name}] could not be made");
+                retVal = Walk(walk, forMs, $"the hidden desktop [{name}] could not be made");
+            }
+
+            return retVal;
         }
 
         /// <summary>
@@ -603,36 +612,258 @@ namespace GenerallyPositive.Browser
         /// Closes everything on a hidden desktop, then releases the handle.
         /// </summary>
         /// <remarks>
-        /// Posts WM_CLOSE to every window, then kills what remains after CLOSING_MS. The calling process's own windows
-        /// are left alone.
+        /// The browsers and applications GPAL has on the desktop are closed with their own Close. Then the other
+        /// programs started on the desktop are asked to close their windows there with WM_CLOSE, and those whose
+        /// windows remain after CLOSING_MS are ended. A program started on another desktop that has a window on
+        /// this one, and the calling process, are left alone.
         /// </remarks>
         /// <param name="name">The desktop to finish with.</param>
         internal static void CloseEverythingOn(string name)
         {
-            // Skip this process's own windows, or a workflow a scheduler started on this desktop would close itself.
-            int self = Process.GetCurrentProcess().Id;
+            // A browser or application that owns the desktop releases it in its own Close. The desktop is held until
+            // the windows left on it have been dealt with.
+            lock (gate)
+                held[name] = (true == held.TryGetValue(name, out int holds) ? holds : 0) + 1;
 
-            foreach (IntPtr window in WindowsOn(name))
-                if (self != OwnerOf(window))
-                    PostMessage(window, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            // A Close that throws is published, and what else is on the desktop is still closed.
+            try
+            {
+                // Only a browser GPAL started on this desktop is closed here. A browser GPAL attached to, or reached
+                // through GPALRestAPI, may be on another desktop; when it was started on this one it is closed below.
+                foreach (Browser browser in GPAL.Browsers.Where(each => null == each.ClosedAt && true == each.HasBrowser
+                    && false == each.BrowserSettings.UseExistingBrowser && false == each.BrowserSettings.AttachedRestApi
+                    && true == each.BrowserSettings.HiddenDesktop && true == string.Equals(name, each.BrowserSettings.HiddenDesktopName, StringComparison.OrdinalIgnoreCase)))
+                    try
+                    {
+                        browser.Close();
+                    }
+                    catch (Exception ex)
+                    {
+                        GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"A browser on the desktop [{name}] could not be closed", browser, GPALObjectType.Browser, ex);
+                    }
+
+                foreach (GenerallyPositive.Application.Application application in GPAL.Applications.Where(each =>
+                    null != each.Process && true == each.ApplicationSettings.HiddenDesktop
+                    && true == string.Equals(name, each.ApplicationSettings.HiddenDesktopName, StringComparison.OrdinalIgnoreCase)))
+                    try
+                    {
+                        application.Close();
+                    }
+                    catch (Exception ex)
+                    {
+                        GPAL.PublishSimpleEvent(GPALEventType.EXCEPTION, $"[{application.ApplicationPath}] on the desktop [{name}] could not be closed", application, GPALObjectType.Application, ex);
+                    }
+            }
+            finally
+            {
+                // what else was started on the desktop is closed and the desktop released, whatever happened above
+                CloseWindowsLeftOn(name);
+
+                lock (gate)
+                {
+                    if (1 < held[name])
+                        held[name]--;
+                    else
+                        held.Remove(name);
+                }
+
+                Close(name);
+            }
+        }
+
+        // the desktops CloseEverythingOn is working on, each with how many calls are working on it. Close leaves a
+        // desktop open until the last of them has finished.
+        private static readonly Dictionary<string, int> held = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        // asks the programs started on a desktop to close their windows there, and ends those whose windows are still
+        // there after CLOSING_MS
+        private static void CloseWindowsLeftOn(string name)
+        {
+            foreach (IntPtr window in WindowsStartedOn(name))
+                PostMessage(window, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
 
             DateTime giveUpAt = DateTime.Now.AddMilliseconds(CLOSING_MS);
 
-            while (0 < WindowsOn(name).Count(window => self != OwnerOf(window)) && DateTime.Now < giveUpAt)
+            while (0 < WindowsStartedOn(name).Count && DateTime.Now < giveUpAt)
                 Thread.Sleep(BETWEEN_LOOKS_MS);
+
+            foreach (int owner in WindowsStartedOn(name).Select(OwnerOf).Distinct())
+                // A program that exited before the kill is not a failure.
+                try { Process.GetProcessById(owner).Kill(); }
+                catch (Exception) { }
+        }
+
+        // The windows on a desktop that belong to a program started on it. A program started on another desktop, such
+        // as a Windows helper with a window here, is not among them. Nor is this process, or a workflow a scheduler
+        // started on this desktop would close itself.
+        private static List<IntPtr> WindowsStartedOn(string name)
+        {
+            int self = Process.GetCurrentProcess().Id;
+            Dictionary<int, bool> startedHere = new Dictionary<int, bool>();
+            List<IntPtr> retVal = new List<IntPtr>();
 
             foreach (IntPtr window in WindowsOn(name))
             {
                 int owner = OwnerOf(window);
 
-                // A program that exited before the kill is not a failure.
-                if (self != owner)
-                    try { Process.GetProcessById(owner).Kill(); }
-                    catch (Exception) { }
+                if (false == startedHere.ContainsKey(owner))
+                    startedHere[owner] = self != owner && true == StartedOn(owner, name);
+
+                if (true == startedHere[owner])
+                    retVal.Add(window);
             }
 
-            Close(name);
+            return retVal;
         }
+
+        /// <summary>
+        /// Whether a process was started on a desktop. Windows keeps the desktop a process was started on in the
+        /// process's own start record, as WinSta0\name, and a process started by another without a desktop of its
+        /// own is given its parent's. A process this account may not read answers false.
+        /// </summary>
+        /// <param name="processId">The process to ask about.</param>
+        /// <param name="name">The desktop's name.</param>
+        /// <returns>True when the process's start record names the desktop.</returns>
+        internal static bool StartedOn(int processId, string name)
+        {
+            bool retVal = false;
+            IntPtr process = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, processId);
+
+            if (IntPtr.Zero != process)
+                try
+                {
+                    string startedOn = StartDesktopOf(process);
+
+                    retVal = true == string.Equals(name, startedOn.Substring(startedOn.LastIndexOf('\\') + 1), StringComparison.OrdinalIgnoreCase);
+                }
+                finally
+                {
+                    Native.CloseHandle(process);
+                }
+
+            return retVal;
+        }
+
+        // The desktop named in a process's start record, empty when it cannot be read. The record is in the process's
+        // own memory, laid out for a 32 bit or a 64 bit process, and a 32 bit program reads a 64 bit process through
+        // the Wow64 calls.
+        private static string StartDesktopOf(IntPtr process)
+        {
+            string retVal = string.Empty;
+            bool thisIsWide = 8 == IntPtr.Size;
+            bool underWow64 = false;
+
+            IsWow64Process(process, out underWow64);
+
+            bool processIsWide = true == Environment.Is64BitOperatingSystem && false == underWow64;
+            bool throughWow64 = false == thisIsWide && true == processIsWide;
+            long block = 0;
+
+            if (true == throughWow64)
+            {
+                PROCESS_BASIC_INFORMATION64 basic = new PROCESS_BASIC_INFORMATION64();
+
+                if (0 == NtWow64QueryInformationProcess64(process, ProcessBasicInformation, ref basic, Marshal.SizeOf(typeof(PROCESS_BASIC_INFORMATION64)), out _))
+                    block = basic.PebBaseAddress;
+            }
+            else if (true == thisIsWide && false == processIsWide)
+            {
+                IntPtr block32 = IntPtr.Zero;
+
+                if (0 == NtQueryInformationProcess(process, ProcessWow64Information, ref block32, IntPtr.Size, out _))
+                    block = block32.ToInt64();
+            }
+            else
+            {
+                PROCESS_BASIC_INFORMATION basic = new PROCESS_BASIC_INFORMATION();
+
+                if (0 == NtQueryInformationProcess(process, ProcessBasicInformation, ref basic, Marshal.SizeOf(typeof(PROCESS_BASIC_INFORMATION)), out _))
+                    block = basic.PebBaseAddress.ToInt64();
+            }
+
+            if (0 != block)
+            {
+                // the block points at the start parameters, which hold the desktop as a counted string
+                byte[] pointer = ReadFrom(process, block + (true == processIsWide ? 0x20 : 0x10), true == processIsWide ? 8 : 4, throughWow64);
+                long parameters = true == processIsWide ? BitConverter.ToInt64(pointer, 0) : BitConverter.ToUInt32(pointer, 0);
+
+                if (0 != parameters)
+                {
+                    byte[] counted = ReadFrom(process, parameters + (true == processIsWide ? 0xC0 : 0x78), true == processIsWide ? 16 : 8, throughWow64);
+                    int length = BitConverter.ToUInt16(counted, 0);
+                    long text = true == processIsWide ? BitConverter.ToInt64(counted, 8) : BitConverter.ToUInt32(counted, 4);
+
+                    if (0 != text && 0 < length)
+                        retVal = System.Text.Encoding.Unicode.GetString(ReadFrom(process, text, length, throughWow64));
+                }
+            }
+
+            return retVal;
+        }
+
+        // bytes of another process's memory, all zero when they could not be read
+        private static byte[] ReadFrom(IntPtr process, long address, int count, bool throughWow64)
+        {
+            byte[] retVal = new byte[count];
+            // a 32 bit program holds an address above 2 GB as a negative pointer
+            bool wide = 8 == IntPtr.Size;
+            bool read = true == throughWow64
+                      ? 0 == NtWow64ReadVirtualMemory64(process, address, retVal, count, out _)
+                      : ReadProcessMemory(process, true == wide ? new IntPtr(address) : new IntPtr(unchecked((int)address)), retVal, new IntPtr(count), out _);
+
+            if (false == read)
+                Array.Clear(retVal, 0, count);
+
+            return retVal;
+        }
+
+        private const uint PROCESS_QUERY_INFORMATION = 0x0400;
+        private const uint PROCESS_VM_READ = 0x0010;
+        private const int ProcessBasicInformation = 0;
+        private const int ProcessWow64Information = 26;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PROCESS_BASIC_INFORMATION
+        {
+            public IntPtr ExitStatus;
+            public IntPtr PebBaseAddress;
+            public IntPtr AffinityMask;
+            public IntPtr BasePriority;
+            public IntPtr UniqueProcessId;
+            public IntPtr InheritedFromUniqueProcessId;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PROCESS_BASIC_INFORMATION64
+        {
+            public long ExitStatus;
+            public long PebBaseAddress;
+            public long AffinityMask;
+            public long BasePriority;
+            public long UniqueProcessId;
+            public long InheritedFromUniqueProcessId;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint access, bool inheritHandle, int processId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool IsWow64Process(IntPtr process, out bool underWow64);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool ReadProcessMemory(IntPtr process, IntPtr address, [Out] byte[] buffer, IntPtr count, out IntPtr read);
+
+        [DllImport("ntdll.dll")]
+        private static extern int NtQueryInformationProcess(IntPtr process, int informationClass, ref PROCESS_BASIC_INFORMATION information, int length, out int returned);
+
+        [DllImport("ntdll.dll")]
+        private static extern int NtQueryInformationProcess(IntPtr process, int informationClass, ref IntPtr information, int length, out int returned);
+
+        [DllImport("ntdll.dll")]
+        private static extern int NtWow64QueryInformationProcess64(IntPtr process, int informationClass, ref PROCESS_BASIC_INFORMATION64 information, int length, out int returned);
+
+        [DllImport("ntdll.dll")]
+        private static extern int NtWow64ReadVirtualMemory64(IntPtr process, long address, [Out] byte[] buffer, long count, out long read);
 
         // the process a window belongs to
         private static int OwnerOf(IntPtr window)
@@ -660,12 +891,13 @@ namespace GenerallyPositive.Browser
 
         /// <summary>
         /// Releases GPAL's handle on one desktop. As with <see cref="CloseAll"/>, this closes nothing running there.
+        /// A desktop CloseEverythingOn is working on stays open until that has finished.
         /// </summary>
         /// <param name="name">The desktop to let go of.</param>
         internal static void Close(string name)
         {
             lock (gate)
-                if (true == desktops.TryGetValue(name, out IntPtr handle))
+                if (false == held.ContainsKey(name) && true == desktops.TryGetValue(name, out IntPtr handle))
                 {
                     CloseDesktop(handle);
                     desktops.Remove(name);
@@ -1001,6 +1233,9 @@ namespace GenerallyPositive.Browser
 
         /// <summary>True while the screen is on a hidden desktop.</summary>
         public bool IsShowing => HiddenDesktop.IsShowing;
+
+        /// <summary>True when this program itself is running on a hidden desktop.</summary>
+        public bool AmIHidden => null != HiddenDesktop.ProcessDesktop;
 
         /// <summary>Walks every hidden desktop made so far, the default time each.</summary>
         /// <returns>Null when the screen switched, otherwise why it did not.</returns>
